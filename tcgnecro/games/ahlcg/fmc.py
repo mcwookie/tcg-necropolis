@@ -148,7 +148,10 @@ def parse_restrictions(value, codes: dict[str, str]):
 # markup (<b>, <i>, [action], [[Trait]]) is kept.
 _STYLE_TAG = re.compile(r"</?(?:family|size|colou?r|font)\b[^>]*>", re.IGNORECASE)
 _IMG_TAG = re.compile(r"<img\b[^>]*?src\s*=\s*[\"']?([^\"'\s>]+)[^>]*>", re.IGNORECASE)
-TEXT_FIELDS = ("text", "back_text", "flavor", "back_flavor", "traits", "subname")
+TEXT_FIELDS = ("text", "back_text", "flavor", "back_flavor", "traits")
+# Names are matched by decklists, so they lose every tag, <b> included.
+NAME_FIELDS = ("name", "back_name", "subname")
+_ANY_TAG = re.compile(r"<[^>]*>")
 
 
 def _symbol(match: re.Match) -> str:
@@ -273,11 +276,14 @@ def convert(fmc: dict, prefix: str, cycle_position: int = FIRST_CUSTOM_CYCLE,
             if back.get("flavor") and not c.get("back_flavor"):
                 card["back_flavor"] = back["flavor"]
             back_url = back_url or back.get("image_url")
-        if card.get("back_name") == card.get("name"):
-            del card["back_name"]
         for key in TEXT_FIELDS:
             if key in card:
                 card[key] = clean_text(card[key])
+        for key in NAME_FIELDS:
+            if isinstance(card.get(key), str):
+                card[key] = _ANY_TAG.sub("", clean_text(card[key])).strip()
+        if card.get("back_name") == card.get("name"):
+            del card["back_name"]
         if c.get("image_url"):
             images.append((card["code"], card["pack_code"], "front", c["image_url"]))
         if back_url:

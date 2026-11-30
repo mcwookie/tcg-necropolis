@@ -136,7 +136,7 @@ Pick a prefix the official data never uses (`z...`).
   an official set or another import.
 - **Text.** Strange Eons formatting that arkham.build leaves in (font, size and colour tags)
   is removed, and inline symbol images become `[Name]` (`[Clover]`). ArkhamDB's own markup
-  (`<b>`, `[action]`, `[[Trait]]`) stays.
+  (`<b>`, `[action]`, `[[Trait]]`) stays in text; names lose every tag, since decklists match them.
 - **Packs.** `date_release` becomes `available` (left empty when the file has none). All packs from one file share a
   `cycle_position`, which groups them on the Collection page: a new group from 900 up,
   or the number you give with `--cycle` (use an earlier import's number to put two files

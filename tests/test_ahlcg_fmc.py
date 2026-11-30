@@ -51,6 +51,8 @@ def campaign_file():
                  "health_per_investigator": True, "victory": 1,
                  "encounter_code": f"{CAMPAIGN}-the_tatterdemalion",
                  "image_url": IMG + "8161c583-Front.jpg", "back_image_url": IMG + "8161c583-Back.png"},
+                {"code": "it", "name": '<family "Chiller"><b>IT</b>', "back_name": '<family "Chiller">FEAR',
+                 "pack_code": CAMPAIGN, "position": 56, "type_code": "enemy", "faction_code": "mythos"},
                 {"code": "9c1ffe41", "name": "Virtual Access Key", "pack_code": CAMPAIGN, "position": 21,
                  "type_code": "asset", "faction_code": "neutral", "cost": 2, "slot": "Accessory",
                  "is_unique": True, "deck_limit": 1, "skill_wild": 2,
@@ -123,7 +125,7 @@ def test_campaign_cards_get_short_codes_and_folded_backs():
     pack = out.packs[0]
     assert pack["available"] == "2025-05-30" and pack["cycle_position"] == 900
     cards = by_name(out)
-    assert len(out.cards) == 4                                      # the hidden back isn't a card
+    assert len(out.cards) == 5                                      # the hidden back isn't a card
     assert cards["Anachronism"]["code"] == "zdm001" and cards["Cargo Hold"]["code"] == "zdm022"
     hold = cards["Cargo Hold"]
     assert hold["back_text"].startswith("The pressure door") and hold["double_sided"]
@@ -134,6 +136,7 @@ def test_campaign_cards_get_short_codes_and_folded_backs():
     virus = cards["Cybervirus"]
     assert virus["text"] == "Peril. Spend [Clover] <b>Hidden.</b>"   # Strange Eons markup cleaned
     assert "back_name" not in virus                                 # same as the name
+    assert (cards["IT"]["back_name"], cards["IT"]["code"]) == ("FEAR", "zdm056")   # names lose every tag
     key = cards["Virtual Access Key"]
     assert key["real_slot"] == "Accessory" and "slot" not in key
     assert all(c["pack_code"] == "zdm" for c in out.cards)
@@ -187,7 +190,7 @@ def test_import_loads_into_the_catalog_and_deck_builder(data, tmp_path, capsys):
 
     warnings = []
     catalog = load_catalog("ahlcg", warn=warnings.append)
-    assert warnings == [] and catalog.custom_cards == 10
+    assert warnings == [] and catalog.custom_cards == 11
     cards = {c.id: c for c in catalog.cards}
     assert cards["zdm022"].back_group == "encounter" and cards["zdm022"].attrs["shroud"] == 2
     assert cards["zdm001"].attrs["illustrator"] == "Unknown"
@@ -215,10 +218,10 @@ def test_importing_again_replaces_its_own_cards_and_keeps_others(data, tmp_path,
     cli.main(["import-fmc", str(tmp_path / "dm.json"), "--prefix", "zdm"])
     cards = json.loads((folder / "cards.json").read_text())
     packs = json.loads((folder / "packs.json").read_text())
-    assert len(cards) == 5 and cards[0] == other
+    assert len(cards) == 6 and cards[0] == other
     assert [(p["code"], p["cycle_position"]) for p in packs] == [("zzfan", 900), ("zdm", 901)]
     assert len(list(folder.glob("cards.json.*.bak"))) >= 1
-    assert "4 replaced from an earlier import, 1 other custom cards kept" in capsys.readouterr().out
+    assert "5 replaced from an earlier import, 1 other custom cards kept" in capsys.readouterr().out
 
 
 def test_dry_run_writes_nothing(data, tmp_path, capsys):
