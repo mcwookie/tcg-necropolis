@@ -99,6 +99,53 @@ investigator (enough for the deck builder):
   To simulate what its text does, add an entry for its code to
   `data/custom/ahlcg/sim_effects.json` ([SIMULATOR.md](SIMULATOR.md), "Card effects").
 
+### Importing fan content from arkham.build
+
+arkham.build publishes fan-made campaigns and player cards (Dark Matter, for one) as a
+JSON file per project: `{"meta": {...}, "data": {"packs": [...], "cards": [...]}}`. Its
+card fields are ArkhamDB's, but the file can't be used as `cards.json` directly.
+`tcgnecro import-fmc` converts it and, if you like, downloads the card images:
+
+```bash
+tcgnecro import-fmc dark_matter.json --prefix zdm --images dark-matter
+tcgnecro import-fmc dark_matter_science_expansion.json --prefix zdms --cycle 900 --images dark-matter
+tcgnecro catalog ahlcg && tcgnecro reindex        # Docker: docker compose restart app
+```
+
+With Docker, put the JSON files in the data folder (say `custom/ahlcg/fmc/`) and run the
+command inside the container, where that folder is `/data`:
+`docker compose exec app tcgnecro import-fmc /data/custom/ahlcg/fmc/dark_matter.json --prefix zdm --images dark-matter`.
+
+What it changes:
+
+- **Codes.** arkham.build's UUIDs become short codes: the prefix, then the card's position
+  (`zdm001`, `zdm022`). A file with several packs puts the pack's number in front of the
+  position (`zdms1001`, `zdms2006`). The file's own pack gets the prefix as its code;
+  other packs get the prefix and their name (`zdms_the_scientist`). Each card keeps its
+  original code in `fmc_code`. Pick a prefix the official data never uses (`z...`).
+- **Backs.** Locations, acts and agendas have their backs as separate hidden records; their
+  name, text and flavor go into the front's `back_name`, `back_text` and `back_flavor`.
+- **ArkhamDB's field forms.** `slot` becomes `real_slot`. `deck_requirements` and
+  `restrictions` written as strings (`"size:30, card:..., random:subtype:basicweakness"`,
+  `"investigator:..."`) become ArkhamDB's objects, so signature cards and "deck only"
+  restrictions work in the deck builder.
+- **Encounter sets.** `encounter_code` keeps the set's slug (`the_tatterdemalion`), without
+  the pack UUID in front.
+- **Packs.** `date_release` becomes `available`. All packs from one file share a
+  `cycle_position`, which groups them on the Collection page: a new group from 900 up,
+  or the number you give with `--cycle` (use an earlier import's number to put two files
+  in one group, as above).
+
+Importing a file again replaces the cards of its packs and keeps every other custom
+card; `packs.json` and `cards.json` are backed up first (`cards.json.<date>.bak`).
+`--dry-run` lists the cards and their new codes without writing anything.
+
+`--images COLLECTION` downloads each card's `image_url` (and `back_image_url`, or the
+back record's image) into `collections/ahlcg/COLLECTION/` as `{code}@{pack}.jpg` and
+`{code}@{pack}~back.jpg`. Images already there are skipped (`--overwrite-images` fetches
+them again), so a run that lost some downloads can simply be repeated. Cards without a
+back image print with the generic player or encounter back.
+
 ## Marvel Champions (`marvel_champions`): MarvelCDB's fields
 
 Required on a card: `code`, `name`, `pack_code`, `position`, `type_code`. Required on a
