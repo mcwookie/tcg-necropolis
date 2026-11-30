@@ -238,3 +238,31 @@ def test_images_download_once_under_tcgnecro_names(tmp_path):
     assert not list(folder.glob("*.part"))
     again = fmc.download_images(out, folder, fetch=fetch)
     assert again["saved"] == 0 and again["skipped"] == 5            # only the failed one is retried
+
+
+def test_codes_from_an_earlier_import_are_kept_when_positions_change():
+    first = fmc.convert(campaign_file(), "zdm")
+    moved = campaign_file()
+    for card in moved["data"]["cards"]:
+        card["position"] += 100                                     # the authors renumbered
+    again = fmc.convert(moved, "zdm", previous=fmc.previous_codes(first.cards))
+    assert {c["fmc_code"]: c["code"] for c in again.cards} == {c["fmc_code"]: c["code"] for c in first.cards}
+
+
+def test_landscape_images_are_stored_sideways(tmp_path):
+    from io import BytesIO
+
+    from PIL import Image
+
+    def picture(width, height, fmt="JPEG"):
+        out = BytesIO()
+        Image.new("RGB", (width, height), "white").save(out, fmt)
+        return out.getvalue()
+
+    sci = fmc.convert(science_file(), "zdms")
+    assert sci.landscape == {"zdms1001"}                            # Kate, not her cards
+    sized = {"zdms_00001.jpg": picture(1050, 750), "zdms_00001b.jpg": picture(750, 1050)}
+    fmc.download_images(sci, tmp_path, fetch=lambda url: sized[url.rsplit("/", 1)[1]])
+    assert Image.open(tmp_path / "zdms1001@zdms_the_scientist.jpg").size == (750, 1050)
+    assert Image.open(tmp_path / "zdms1001@zdms_the_scientist~back.jpg").size == (750, 1050)
+    assert fmc.store_sideways(b"not an image", ".jpg") == b"not an image"

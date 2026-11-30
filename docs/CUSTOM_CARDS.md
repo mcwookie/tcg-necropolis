@@ -122,7 +122,9 @@ What it changes:
   (`zdm001`, `zdm022`). A file with several packs puts the pack's number in front of the
   position (`zdms1001`, `zdms2006`). The file's own pack gets the prefix as its code;
   other packs get the prefix and their name (`zdms_the_scientist`). Each card keeps its
-  original code in `fmc_code`. Pick a prefix the official data never uses (`z...`).
+  original code in `fmc_code`, and importing the file again gives each card the code it had
+before, even if the authors renumber their cards, so decks and image names keep working.
+Pick a prefix the official data never uses (`z...`).
 - **Backs.** Locations, acts and agendas have their backs as separate hidden records; their
   name, text and flavor go into the front's `back_name`, `back_text` and `back_flavor`.
 - **ArkhamDB's field forms.** `slot` becomes `real_slot`. `deck_requirements` and
@@ -143,7 +145,9 @@ card; `packs.json` and `cards.json` are backed up first (`cards.json.<date>.bak`
 `--images COLLECTION` downloads each card's `image_url` (and `back_image_url`, or the
 back record's image) into `collections/ahlcg/COLLECTION/` as `{code}@{pack}.jpg` and
 `{code}@{pack}~back.jpg`. Images already there are skipped (`--overwrite-images` fetches
-them again), so a run that lost some downloads can simply be repeated. Cards without a
+them again), so a run that lost some downloads can simply be repeated. Landscape images of
+investigators, acts and agendas are turned 90° clockwise into portrait, the way the
+collections store those cards; the app turns them upright on screen. Cards without a
 back image print with the generic player or encounter back.
 
 ## Marvel Champions (`marvel_champions`): MarvelCDB's fields

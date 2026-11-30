@@ -41,11 +41,12 @@ def cmd_import_fmc(args):
         data = fmc.read_fmc(Path(args.file))
         folder = custom_dir("ahlcg")
         existing_packs = fmc._read_existing(folder / "packs.json")
+        previous = fmc.previous_codes(fmc._read_existing(folder / "cards.json"))
         if args.cycle is None:
             # Pack codes don't depend on the cycle, so a first pass finds them.
             codes = {p["code"] for p in fmc.convert(data, args.prefix).packs}
             args.cycle = fmc.next_cycle(existing_packs, codes)
-        converted = fmc.convert(data, args.prefix, args.cycle)
+        converted = fmc.convert(data, args.prefix, args.cycle, previous)
     except fmc.FmcError as e:
         sys.exit(f"error: {e}")
     name = (data.get("meta") or {}).get("name") or args.file

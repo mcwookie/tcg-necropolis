@@ -38,6 +38,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from tcgnecro.games.ahlcg import LANDSCAPE_TYPES
 from tcgnecro.naming import IMAGE_EXTENSIONS
 
 USER_AGENT = "tcgnecro (+https://github.com/mcwookie/tcg-necropolis)"
@@ -61,6 +62,9 @@ class Converted:
     cards: list[dict]
     # (card code, pack code, side "front"/"back", url) for each image.
     images: list[tuple[str, str, str, str]] = field(default_factory=list)
+    # Codes of landscape cards (investigators, acts, agendas), whose images
+    # are stored sideways like the official scans.
+    landscape: set[str] = field(default_factory=set)
     warnings: list[str] = field(default_factory=list)
 
 
@@ -152,8 +156,12 @@ def _pack_codes(packs: list[dict], meta_code: str | None, prefix: str) -> dict[s
     return out
 
 
-def convert(fmc: dict, prefix: str, cycle_position: int = FIRST_CUSTOM_CYCLE) -> Converted:
-    """Packs and cards in data/custom/ahlcg/'s format, from one FMC file."""
+def convert(fmc: dict, prefix: str, cycle_position: int = FIRST_CUSTOM_CYCLE,
+            previous: dict[str, str] | None = None) -> Converted:
+    """Packs and cards in data/custom/ahlcg/'s format, from one FMC file.
+    previous maps original codes to the short codes an earlier import gave
+    them (`fmc_code` -> `code` in cards.json); those are kept, so decks and
+    image names survive the authors renumbering cards."""
     if not re.fullmatch(r"[a-z][a-z0-9_]*", prefix or ""):
         raise FmcError(f"prefix {prefix!r}: use lowercase letters, digits and _, starting with a letter")
     meta = fmc.get("meta") or {}
@@ -187,8 +195,15 @@ def convert(fmc: dict, prefix: str, cycle_position: int = FIRST_CUSTOM_CYCLE) ->
     # so they stay the same when the file is imported again.
     fronts.sort(key=lambda c: (pack_order[c["pack_code"]], c.get("position") or 0))
     codes: dict[str, str] = {}
+    previous = previous or {}
     taken: set[str] = set()
     for c in fronts:
+        if previous.get(c["code"]) and previous[c["code"]] not in taken:
+            codes[c["code"]] = previous[c["code"]]
+            taken.add(codes[c["code"]])
+    for c in fronts:
+        if c["code"] in codes:
+            continue
         pack_part = str(pack_order[c["pack_code"]] + 1) if len(raw_packs) > 1 else ""
         base = f"{prefix}{pack_part}{int(c.get('position') or 0):03d}"
         code, n = base, 0
@@ -198,7 +213,7 @@ def convert(fmc: dict, prefix: str, cycle_position: int = FIRST_CUSTOM_CYCLE) ->
         taken.add(code)
         codes[c["code"]] = code
 
-    cards, images = [], []
+    cards, images, landscape = [], [], set()
     for c in fronts:
         card = {k: v for k, v in c.items() if k not in DROPPED_FIELDS}
         card["fmc_code"] = c["code"]
@@ -235,6 +250,8 @@ def convert(fmc: dict, prefix: str, cycle_position: int = FIRST_CUSTOM_CYCLE) ->
             images.append((card["code"], card["pack_code"], "front", c["image_url"]))
         if back_url:
             images.append((card["code"], card["pack_code"], "back", back_url))
+        if card.get("type_code") in LANDSCAPE_TYPES:
+            landscape.add(card["code"])
         cards.append(card)
 
     date = (meta.get("date_updated") or "")[:10] or None
@@ -244,7 +261,7 @@ def convert(fmc: dict, prefix: str, cycle_position: int = FIRST_CUSTOM_CYCLE) ->
                 "available": p.get("date_release") or p.get("available") or date,
                 "cycle_position": cycle_position, "position": i + 1, "fmc_code": p["code"]}
         packs.append(pack)
-    return Converted(packs, cards, images, warnings)
+    return Converted(packs, cards, images, landscape=landscape, warnings=warnings)
 
 
 # ----- writing data/custom/ahlcg/ ------------------------------------------------
@@ -256,6 +273,11 @@ def _read_existing(path: Path) -> list[dict]:
     if not isinstance(data, list):
         raise FmcError(f"{path}: should be a JSON list; fix or move it before importing")
     return data
+
+
+def previous_codes(cards: list[dict]) -> dict[str, str]:
+    """original code -> short code, from an earlier import's cards."""
+    return {c["fmc_code"]: c["code"] for c in cards if c.get("fmc_code") and c.get("code")}
 
 
 def next_cycle(existing_packs: list[dict], new_codes: set[str]) -> int:
@@ -319,6 +341,30 @@ def _fetch(url: str) -> bytes:
         return response.read()
 
 
+def store_sideways(content: bytes, suffix: str) -> bytes:
+    """A landscape image turned 90° clockwise into portrait, the way the
+    collections store investigators, acts and agendas (display_rotation turns
+    them back on screen). Portrait images, and anything Pillow can't read,
+    are left as they are."""
+    from io import BytesIO
+
+    from PIL import Image
+
+    try:
+        image = Image.open(BytesIO(content))
+        if image.width <= image.height:
+            return content
+        rotated = image.transpose(Image.Transpose.ROTATE_270)   # PIL turns counter-clockwise
+        out = BytesIO()
+        if suffix == ".png":
+            rotated.save(out, "PNG")
+        else:
+            rotated.convert("RGB").save(out, "JPEG", quality=95)
+        return out.getvalue()
+    except Exception:
+        return content
+
+
 def download_images(converted: Converted, folder: Path, overwrite: bool = False,
                     fetch=_fetch, progress=None) -> dict:
     """Save each card's images as {code}@{pack}[~back].ext in folder. Existing
@@ -338,6 +384,8 @@ def download_images(converted: Converted, folder: Path, overwrite: bool = False,
         except Exception as e:  # network, 404
             failed.append((name, str(e)))
             continue
+        if code in converted.landscape:
+            content = store_sideways(content, target.suffix)
         partial = target.with_name(target.name + ".part")
         partial.write_bytes(content)
         partial.replace(target)
