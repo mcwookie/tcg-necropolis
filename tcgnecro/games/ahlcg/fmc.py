@@ -19,7 +19,10 @@ few differences this module irons out (`convert`):
 - `deck_requirements` and `restrictions` may be strings
   ("size:30, card:<code>, random:subtype:basicweakness", "investigator:<code>");
   the deck builder reads ArkhamDB's objects.
-- encounter codes carry the pack UUID ("<uuid>-starfall"); the set's slug is kept.
+- encounter codes carry the pack UUID ("<uuid>-starfall"); they become the
+  prefix and the set's slug ("zdm_starfall").
+- Strange Eons formatting in text (font, size and colour tags, inline symbol
+  images) is cleaned up; symbols become "[Name]".
 - packs get `available` (from `date_release`) and a `cycle_position`, which
   groups them on the Collection page.
 
@@ -140,6 +143,29 @@ def parse_restrictions(value, codes: dict[str, str]):
     return out
 
 
+# Strange Eons formatting that arkham.build passes through in card text:
+# font families, sizes and colours, and inline symbol images. ArkhamDB's own
+# markup (<b>, <i>, [action], [[Trait]]) is kept.
+_STYLE_TAG = re.compile(r"</?(?:family|size|colou?r|font)\b[^>]*>", re.IGNORECASE)
+_IMG_TAG = re.compile(r"<img\b[^>]*?src\s*=\s*[\"']?([^\"'\s>]+)[^>]*>", re.IGNORECASE)
+TEXT_FIELDS = ("text", "back_text", "flavor", "back_flavor", "traits", "subname")
+
+
+def _symbol(match: re.Match) -> str:
+    """An inline image as a [Name] token; encounter-set icons are dropped."""
+    name = urllib.parse.unquote(Path(urllib.parse.urlparse(match.group(1)).path).stem)
+    name = name.rsplit(":", 1)[-1].rsplit("/", 1)[-1]
+    if not name or "icon" in name.lower():
+        return ""
+    return f"[{name}]"
+
+
+def clean_text(value):
+    if not isinstance(value, str):
+        return value
+    return _IMG_TAG.sub(_symbol, _STYLE_TAG.sub("", value))
+
+
 def _pack_codes(packs: list[dict], meta_code: str | None, prefix: str) -> dict[str, str]:
     """original pack code -> new code. The file's own pack (meta.code) gets the
     bare prefix; any other packs get the prefix plus their name."""
@@ -232,7 +258,8 @@ def convert(fmc: dict, prefix: str, cycle_position: int = FIRST_CUSTOM_CYCLE,
         if isinstance(encounter, str):
             for original in pack_code:
                 if encounter.startswith(original + "-"):
-                    card["encounter_code"] = encounter[len(original) + 1:]
+                    # Prefixed, so it can't collide with an official set or another import's.
+                    card["encounter_code"] = f"{prefix}_{encounter[len(original) + 1:]}"
                     break
 
         back = by_code.get(c.get("back_link"))
@@ -246,6 +273,11 @@ def convert(fmc: dict, prefix: str, cycle_position: int = FIRST_CUSTOM_CYCLE,
             if back.get("flavor") and not c.get("back_flavor"):
                 card["back_flavor"] = back["flavor"]
             back_url = back_url or back.get("image_url")
+        if card.get("back_name") == card.get("name"):
+            del card["back_name"]
+        for key in TEXT_FIELDS:
+            if key in card:
+                card[key] = clean_text(card[key])
         if c.get("image_url"):
             images.append((card["code"], card["pack_code"], "front", c["image_url"]))
         if back_url:
@@ -254,11 +286,10 @@ def convert(fmc: dict, prefix: str, cycle_position: int = FIRST_CUSTOM_CYCLE,
             landscape.add(card["code"])
         cards.append(card)
 
-    date = (meta.get("date_updated") or "")[:10] or None
     packs = []
     for i, p in enumerate(raw_packs):
         pack = {"code": pack_code[p["code"]], "name": p.get("name") or meta.get("name") or p["code"],
-                "available": p.get("date_release") or p.get("available") or date,
+                "available": p.get("date_release") or p.get("available"),
                 "cycle_position": cycle_position, "position": i + 1, "fmc_code": p["code"]}
         packs.append(pack)
     return Converted(packs, cards, images, landscape=landscape, warnings=warnings)

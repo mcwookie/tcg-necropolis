@@ -41,7 +41,11 @@ def campaign_file():
                  "encounter_code": f"{CAMPAIGN}-the_tatterdemalion",
                  "text": "The pressure door leading to the back of the ship needs to be rewired.",
                  "image_url": IMG + f"{loc}-Back.jpg"},
-                {"code": "8161c583", "name": "Cybervirus", "back_name": "Cybervirus", "pack_code": CAMPAIGN,
+                {"code": "8161c583", "name": "Cybervirus", "back_name": "Cybervirus",
+                 "text": '<family "Chiller"><size 12.0>Peril.</size></family> Spend '
+                         '<img src="https://eons.arkham.build/project:Images/Clover.png?x=1" width="22" height="22">'
+                         ' <img src="https://eons.arkham.build/abc-the_tatterdemalion-encounter-set-icon.png">'
+                         '<b>Hidden.</b>', "pack_code": CAMPAIGN,
                  "position": 29, "type_code": "enemy", "faction_code": "mythos", "enemy_fight": 2,
                  "enemy_evade": 4, "enemy_damage": 0, "enemy_horror": 2, "health": 2,
                  "health_per_investigator": True, "victory": 1,
@@ -124,9 +128,12 @@ def test_campaign_cards_get_short_codes_and_folded_backs():
     hold = cards["Cargo Hold"]
     assert hold["back_text"].startswith("The pressure door") and hold["double_sided"]
     assert "back_name" not in hold                                  # same name both sides
-    assert hold["encounter_code"] == "the_tatterdemalion" and hold["shroud"] == 2
+    assert hold["encounter_code"] == "zdm_the_tatterdemalion" and hold["shroud"] == 2
     assert hold["fmc_code"] == "22ea5204-e5a6-4c88-8001-9503799cb538"
     assert "back_link" not in hold and "image_url" not in hold
+    virus = cards["Cybervirus"]
+    assert virus["text"] == "Peril. Spend [Clover] <b>Hidden.</b>"   # Strange Eons markup cleaned
+    assert "back_name" not in virus                                 # same as the name
     key = cards["Virtual Access Key"]
     assert key["real_slot"] == "Accessory" and "slot" not in key
     assert all(c["pack_code"] == "zdm" for c in out.cards)

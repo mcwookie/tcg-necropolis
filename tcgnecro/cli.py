@@ -69,11 +69,16 @@ def cmd_import_fmc(args):
     if args.images:
         target = db.collections_dir() / "ahlcg" / args.images
 
+        tty = sys.stdout.isatty()
+
         def progress(done, total, filename):
-            print(f"\r  images {done}/{total}", end="", flush=True)
+            if tty:
+                print(f"\r  images {done}/{total}", end="\n" if done == total else "", flush=True)
+            elif done % 50 == 0 or done == total:
+                print(f"  images {done}/{total}", flush=True)
 
         got = fmc.download_images(converted, target, overwrite=args.overwrite_images, progress=progress)
-        print(f"\nImages in {target}: {got['saved']} downloaded, {got['skipped']} already there")
+        print(f"Images in {target}: {got['saved']} downloaded, {got['skipped']} already there")
         for filename, error in got["failed"]:
             print(f"  failed: {filename}: {error}", file=sys.stderr)
     print("Next: tcgnecro catalog ahlcg && tcgnecro reindex (Docker: docker compose restart app)")

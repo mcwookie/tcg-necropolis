@@ -131,9 +131,13 @@ Pick a prefix the official data never uses (`z...`).
   `restrictions` written as strings (`"size:30, card:..., random:subtype:basicweakness"`,
   `"investigator:..."`) become ArkhamDB's objects, so signature cards and "deck only"
   restrictions work in the deck builder.
-- **Encounter sets.** `encounter_code` keeps the set's slug (`the_tatterdemalion`), without
-  the pack UUID in front.
-- **Packs.** `date_release` becomes `available`. All packs from one file share a
+- **Encounter sets.** `encounter_code` becomes the prefix and the set's slug
+  (`zdm_the_tatterdemalion`) instead of the pack UUID and the slug, so it can't collide with
+  an official set or another import.
+- **Text.** Strange Eons formatting that arkham.build leaves in (font, size and colour tags)
+  is removed, and inline symbol images become `[Name]` (`[Clover]`). ArkhamDB's own markup
+  (`<b>`, `[action]`, `[[Trait]]`) stays.
+- **Packs.** `date_release` becomes `available` (left empty when the file has none). All packs from one file share a
   `cycle_position`, which groups them on the Collection page: a new group from 900 up,
   or the number you give with `--cycle` (use an earlier import's number to put two files
   in one group, as above).
