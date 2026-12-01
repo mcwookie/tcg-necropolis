@@ -77,11 +77,14 @@ def cmd_import_fmc(args):
             elif done % 50 == 0 or done == total:
                 print(f"  images {done}/{total}", flush=True)
 
-        got = fmc.download_images(converted, target, overwrite=args.overwrite_images, progress=progress)
+        got = fmc.download_images(converted, target, overwrite=args.overwrite_images, progress=progress,
+                                  workers=args.workers)
         print(f"Images in {target}: {got['saved']} downloaded, {got['skipped']} already there")
         for filename, error in got["failed"]:
             print(f"  failed: {filename}: {error}", file=sys.stderr)
     print("Next: tcgnecro catalog ahlcg && tcgnecro reindex (Docker: docker compose restart app)")
+    if args.images and got["failed"]:
+        sys.exit(f"{len(got['failed'])} image(s) failed; run the same command again to retry them")
 
 
 def cmd_reindex(args):
@@ -228,6 +231,7 @@ def main(argv=None):
     p.add_argument("--images", metavar="COLLECTION",
                    help="also download card images into collections/ahlcg/COLLECTION/")
     p.add_argument("--overwrite-images", action="store_true", help="download images that are already there again")
+    p.add_argument("--workers", type=int, default=6, help="images downloaded at once (default 6)")
     p.add_argument("--dry-run", action="store_true", help="show the cards and codes; write nothing")
     p.set_defaults(func=cmd_import_fmc)
 

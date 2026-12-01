@@ -37,7 +37,7 @@ def campaign_file():
                  "text": "<b>Forced</b> - After you enter the Cargo Hold: ...",
                  "image_url": IMG + f"{loc}-Front.jpg"},
                 {"code": f"{loc}-back", "hidden": True, "name": "Cargo Hold", "pack_code": CAMPAIGN,
-                 "position": 22, "type_code": "location", "faction_code": "mythos",
+                 "position": 22, "type_code": "location", "faction_code": "mythos", "traits": "Access.",
                  "encounter_code": f"{CAMPAIGN}-the_tatterdemalion",
                  "text": "The pressure door leading to the back of the ship needs to be rewired.",
                  "image_url": IMG + f"{loc}-Back.jpg"},
@@ -130,6 +130,7 @@ def test_campaign_cards_get_short_codes_and_folded_backs():
     hold = cards["Cargo Hold"]
     assert hold["back_text"].startswith("The pressure door") and hold["double_sided"]
     assert "back_name" not in hold                                  # same name both sides
+    assert hold["back_traits"] == "Access."                         # differs from the front's (none)
     assert hold["encounter_code"] == "zdm_the_tatterdemalion" and hold["shroud"] == 2
     assert hold["fmc_code"] == "22ea5204-e5a6-4c88-8001-9503799cb538"
     assert "back_link" not in hold and "image_url" not in hold
@@ -242,11 +243,11 @@ def test_images_download_once_under_tcgnecro_names(tmp_path):
         return b"image"
 
     folder = tmp_path / "dark-matter"
-    first = fmc.download_images(out, folder, fetch=fetch)
+    first = fmc.download_images(out, folder, fetch=fetch, sleep=lambda s: None)
     assert first["saved"] == 5 and [name for name, _ in first["failed"]] == ["zdm021@zdm.jpg"]
     assert (folder / "zdm022@zdm~back.jpg").read_bytes() == b"image"
     assert not list(folder.glob("*.part"))
-    again = fmc.download_images(out, folder, fetch=fetch)
+    again = fmc.download_images(out, folder, fetch=fetch, sleep=lambda s: None)
     assert again["saved"] == 0 and again["skipped"] == 5            # only the failed one is retried
 
 
@@ -272,7 +273,31 @@ def test_landscape_images_are_stored_sideways(tmp_path):
     sci = fmc.convert(science_file(), "zdms")
     assert sci.landscape == {"zdms1001"}                            # Kate, not her cards
     sized = {"zdms_00001.jpg": picture(1050, 750), "zdms_00001b.jpg": picture(750, 1050)}
-    fmc.download_images(sci, tmp_path, fetch=lambda url: sized[url.rsplit("/", 1)[1]])
+    fmc.download_images(sci, tmp_path, fetch=lambda url: sized[url.rsplit("/", 1)[1]], workers=1)
     assert Image.open(tmp_path / "zdms1001@zdms_the_scientist.jpg").size == (750, 1050)
     assert Image.open(tmp_path / "zdms1001@zdms_the_scientist~back.jpg").size == (750, 1050)
     assert fmc.store_sideways(b"not an image", ".jpg") == b"not an image"
+
+
+def test_downloads_retry_network_errors_but_not_missing_images():
+    import urllib.error
+
+    calls, pauses = [], []
+
+    def flaky(url):
+        calls.append(url)
+        if len(calls) < 3:
+            raise OSError("connection reset")
+        return b"ok"
+
+    assert fmc.fetch_with_retries("u", flaky, sleep=pauses.append) == b"ok"
+    assert len(calls) == 3 and pauses == [1, 2]
+
+    def missing(url):
+        calls.append(url)
+        raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+
+    calls.clear()
+    with pytest.raises(urllib.error.HTTPError):
+        fmc.fetch_with_retries("u", missing, sleep=pauses.append)
+    assert len(calls) == 1

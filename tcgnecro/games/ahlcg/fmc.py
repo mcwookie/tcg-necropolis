@@ -14,7 +14,7 @@ few differences this module irons out (`convert`):
   keeps its original code in `fmc_code`.
 - the backs of locations, acts and agendas are separate hidden records
   (`<code>-back`, linked from the front's `back_link`); they're folded into
-  the front's `back_name`, `back_text` and `back_flavor`.
+  the front's `back_name`, `back_text`, `back_flavor` and `back_traits`.
 - `slot` is ArkhamDB's `real_slot`.
 - `deck_requirements` and `restrictions` may be strings
   ("size:30, card:<code>, random:subtype:basicweakness", "investigator:<code>");
@@ -36,6 +36,7 @@ import json
 import re
 import shutil
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
@@ -148,7 +149,7 @@ def parse_restrictions(value, codes: dict[str, str]):
 # markup (<b>, <i>, [action], [[Trait]]) is kept.
 _STYLE_TAG = re.compile(r"</?(?:family|size|colou?r|font)\b[^>]*>", re.IGNORECASE)
 _IMG_TAG = re.compile(r"<img\b[^>]*?src\s*=\s*[\"']?([^\"'\s>]+)[^>]*>", re.IGNORECASE)
-TEXT_FIELDS = ("text", "back_text", "flavor", "back_flavor", "traits")
+TEXT_FIELDS = ("text", "back_text", "flavor", "back_flavor", "traits", "back_traits")
 # Names are matched by decklists, so they lose every tag, <b> included.
 NAME_FIELDS = ("name", "back_name", "subname")
 _ANY_TAG = re.compile(r"<[^>]*>")
@@ -273,6 +274,8 @@ def convert(fmc: dict, prefix: str, cycle_position: int = FIRST_CUSTOM_CYCLE,
                 card["back_name"] = back["name"]
             if back.get("text") and not c.get("back_text"):
                 card["back_text"] = back["text"]
+            if back.get("traits") and back["traits"] != c.get("traits") and not c.get("back_traits"):
+                card["back_traits"] = back["traits"]
             if back.get("flavor") and not c.get("back_flavor"):
                 card["back_flavor"] = back["flavor"]
             back_url = back_url or back.get("image_url")
@@ -402,29 +405,60 @@ def store_sideways(content: bytes, suffix: str) -> bytes:
         return content
 
 
+def fetch_with_retries(url: str, fetch=_fetch, attempts: int = 4, sleep=time.sleep) -> bytes:
+    """fetch(url), tried again with a growing pause (1, 2, 4 s) on network
+    errors. A 4xx answer (missing image) isn't retried."""
+    for attempt in range(attempts):
+        try:
+            return fetch(url)
+        except urllib.error.HTTPError as e:
+            if 400 <= e.code < 500 or attempt == attempts - 1:
+                raise
+        except Exception:
+            if attempt == attempts - 1:
+                raise
+        sleep(2 ** attempt)
+    raise AssertionError("unreachable")
+
+
 def download_images(converted: Converted, folder: Path, overwrite: bool = False,
-                    fetch=_fetch, progress=None) -> dict:
-    """Save each card's images as {code}@{pack}[~back].ext in folder. Existing
-    files are left alone unless overwrite. Returns {"saved", "skipped", "failed": [(name, error)]}."""
+                    fetch=_fetch, progress=None, workers: int = 6, sleep=time.sleep) -> dict:
+    """Save each card's images as {code}@{pack}[~back].ext in folder, several
+    at a time. Existing files are left alone unless overwrite. Returns
+    {"saved", "skipped", "failed": [(name, error)]}."""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
     folder.mkdir(parents=True, exist_ok=True)
-    saved, skipped, failed = 0, 0, []
-    for i, (code, pack, side, url) in enumerate(converted.images):
-        name = image_filename(code, pack, side, url)
-        target = folder / name
-        if progress:
-            progress(i + 1, len(converted.images), name)
+    total = len(converted.images)
+    todo, skipped = [], 0
+    for code, pack, side, url in converted.images:
+        target = folder / image_filename(code, pack, side, url)
         if target.exists() and not overwrite:
             skipped += 1
-            continue
-        try:
-            content = fetch(url)
-        except Exception as e:  # network, 404
-            failed.append((name, str(e)))
-            continue
+        else:
+            todo.append((code, target, url))
+
+    def save(code: str, target: Path, url: str) -> None:
+        content = fetch_with_retries(url, fetch, sleep=sleep)
         if code in converted.landscape:
             content = store_sideways(content, target.suffix)
         partial = target.with_name(target.name + ".part")
         partial.write_bytes(content)
         partial.replace(target)
-        saved += 1
+
+    saved, failed, done = 0, [], skipped
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        futures = {pool.submit(save, *job): job[1].name for job in todo}
+        for future in as_completed(futures):
+            done += 1
+            try:
+                future.result()
+                saved += 1
+            except Exception as e:  # network, 404
+                failed.append((futures[future], str(e)))
+            if progress:
+                progress(done, total, futures[future])
+    if progress and not todo and total:
+        progress(total, total, "")
+    failed.sort()
     return {"saved": saved, "skipped": skipped, "failed": failed}

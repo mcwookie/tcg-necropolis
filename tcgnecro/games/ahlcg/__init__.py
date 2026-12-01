@@ -54,7 +54,7 @@ KEPT_FIELDS = {
     "health", "sanity", "deck_limit", "is_unique", "exceptional", "myriad", "permanent",
     "restrictions", "deck_options", "deck_requirements", "tags", "duplicate_of_code",
     "alternate_of_code", "bonded_to", "encounter_code", "double_sided",
-    "customization_text", "back_flavor", "illustrator",
+    "customization_text", "back_flavor", "back_traits", "illustrator",
     # Scenario cards' numbers (enemy stats, shroud, clues...), kept with the card.
     "enemy_fight", "enemy_evade", "enemy_damage", "enemy_horror", "health_per_investigator",
     "shroud", "clues", "clues_fixed", "doom", "stage", "victory", "vengeance",
