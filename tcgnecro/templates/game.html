@@ -22,6 +22,7 @@
   <div class="game-actions">
     {% if game.printable %}<a class="btn" href="/proxies?game={{ game.id }}">Print proxies</a>{% endif %}
     {% if game.has_builder %}<a class="btn ghost" href="/decks?game={{ game.id }}#new">+ New deck</a>{% endif %}
+    {% if game.has_builder %}<a class="btn ghost" href="/games/{{ game.id }}/cards">Card viewer</a>{% endif %}
     <a class="btn ghost" href="/collection/{{ game.id }}">Manage collection</a>
   </div>
 

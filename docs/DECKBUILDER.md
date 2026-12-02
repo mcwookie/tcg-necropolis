@@ -55,6 +55,7 @@ ArkhamDB API ──► data/cache/ahlcg/*.json ──► games/ahlcg load_catalo
 | `deckbuilder/markup.py` | Card text → safe HTML (escape, allow-list, `[icons]`, `[[Traits]]`) |
 | `deckbuilder/store.py` | Deck JSON files: load/save/update/list/delete |
 | `deckbuilder/routes.py` | FastAPI routes under `/decks` |
+| `deckbuilder/viewer.py` | The card viewer, `/games/{game}/cards`: the card list and filters with no deck (below) |
 | `deckbuilder/simulate.py` | Deck simulation, game-agnostic part: settings form, report types, band chart ([SIMULATOR.md](SIMULATOR.md)) |
 | `deckbuilder/templates/` | Jinja templates; `_*.html` are HTMX fragments |
 | `static/app.css`, `static/htmx.min.js` | Styles; htmx 2.0.4 vendored, so no CDN is needed |
@@ -257,6 +258,15 @@ than silently dropping fields.
 | Rename, notes, choices | `POST /decks/{id}/meta` | the deck panel; a choice change also sends `HX-Trigger: filtersChanged`, so the list re-checks legality |
 | Action button | `POST /decks/{id}/action/{key}` | the deck panel with a message |
 | Click a card name | `GET /decks/{id}/card/{card}` | card detail, opened in a `<dialog>` |
+
+The card viewer (`deckbuilder/viewer.py`) reuses the same pieces without a deck. Its
+filter form (`_filters.html`, shared with the builder) fetches
+`GET /games/{game}/cards/list?...`, and card names open `GET /games/{game}/cards/{card}`.
+Templates know they are in the viewer by `browse`: card rows have no +/− control, and the
+details leave out deck legality. A blank `Deck` stands in wherever plugin hooks expect
+one. Toggle filters other than `owned` need a deck and are dropped. The viewer adds
+`set=<pack id>` (repeatable; matched through `card_versions`, like ownership),
+`group=set`, and a `number` sort (set number).
 
 Every route loads its deck through `_load(request, deck_id, edit=...)`, which applies
 the ownership rules. A deck you can't see returns 404, and editing one you can only view

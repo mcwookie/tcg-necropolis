@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{#
+  The card viewer (deckbuilder/viewer.py): a game's cards with the deck
+  builder's filters and card list, but no deck. Cards | filters.
+#}
+{% block title %}Cards · {{ game_name(crumb_game) }}{% endblock %}
+{% block body %}
+<div class="builder viewer">
+  {% include "_filters.html" %}
+  <section class="panel cards">
+    <h2 class="viewer-title">{{ game_name(crumb_game) }} cards</h2>
+    <div id="card-list">{% include "_cards.html" %}</div>
+  </section>
+</div>
+{% endblock %}

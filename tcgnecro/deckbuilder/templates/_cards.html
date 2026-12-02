@@ -4,7 +4,7 @@
 {% if query_error %}<p class="query-error small" role="alert">Query not applied: {{ query_error }}</p>{% endif %}
 <div class="list-head">
   <span class="muted small">{{ total }} card{{ "s" if total != 1 }}</span>
-  <a class="small to-deck" href="#deck">Deck ↓</a>
+  {% if not browse %}<a class="small to-deck" href="#deck">Deck ↓</a>{% endif %}
 </div>
 {% endif %}
 {# Grouped like the deck; each group's cards flow down its columns. #}
@@ -17,6 +17,6 @@
   <p class="muted">No cards match these filters.</p>
 {% endfor %}
 {% if next_offset is not none %}
-<button class="ghost more" hx-get="/decks/{{ deck.id }}/cards?offset={{ next_offset }}&{{ query }}"
+<button class="ghost more" hx-get="{{ list_url if browse else '/decks/' ~ deck.id ~ '/cards' }}?offset={{ next_offset }}&{{ query }}"
         hx-target="this" hx-swap="outerHTML">Show more ({{ total - next_offset }} left)</button>
 {% endif %}
