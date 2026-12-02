@@ -189,6 +189,11 @@ Three columns: **your deck | cards | filters**. The card list is grouped by type
   [BUILDQL.md](BUILDQL.md).
 - **Cards:** `+`/`−` change copies (capped at the card's deck limit). Hover a name for
   its image; click it for full text and stats. The list shows every matching card at once, grouped by type.
+- **Your investigator or hero** sits at the top of the deck panel. Hover it to see the
+  front and back side by side (or stacked, for landscape cards like investigators);
+  click it for both sides at full size with the card's text. This needs a `~back` image
+  of the card in your collections, which Arkham investigators and Marvel heroes have.
+  Any other card with its own back also shows it in its detail view.
 - **Your deck:** live counts (cards toward deck size, XP, weaknesses), problems in red
   (errors) or orange (warnings), and cards grouped by type. Problem cards are highlighted.
   - Investigator choices (secondary class, deck size, trait choice) are dropdowns under

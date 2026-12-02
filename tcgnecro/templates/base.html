@@ -45,21 +45,27 @@
   // (wider for landscape cards, marked data-landscape). data-thumbs, a JSON
   // list of [url, landscape], shows a card with the cards that come with it
   // (an objective set): the first on top, the rest in a row beneath.
+  // data-sides, the same kind of list, shows a card's front and back.
   const thumb = document.getElementById('hover-thumb');
   let shownKey = null;
   document.addEventListener('mouseover', e => {
-    const el = e.target.closest('[data-thumb], [data-thumbs]');
-    if (!el || !(el.dataset.thumb || el.dataset.thumbs)) { thumb.style.display = 'none'; return; }
-    const list = el.dataset.thumbs ? JSON.parse(el.dataset.thumbs) : [[el.dataset.thumb, 'landscape' in el.dataset]];
-    const key = JSON.stringify(list);
+    const el = e.target.closest('[data-thumb], [data-thumbs], [data-sides]');
+    if (!el || !(el.dataset.thumb || el.dataset.thumbs || el.dataset.sides)) { thumb.style.display = 'none'; return; }
+    const sides = !!el.dataset.sides;
+    const list = sides ? JSON.parse(el.dataset.sides)
+      : el.dataset.thumbs ? JSON.parse(el.dataset.thumbs) : [[el.dataset.thumb, 'landscape' in el.dataset]];
+    const key = (sides ? 's' : '') + JSON.stringify(list);
     if (key !== shownKey) {
       shownKey = key;
       const img = ([src, land]) => `<img src="${src}" alt="" class="${land ? 'landscape' : ''}">`;
-      thumb.innerHTML = list.length > 1
+      thumb.innerHTML = sides ? `<div class="faces">${list.map(img).join('')}</div>`
+        : list.length > 1
         ? `<div class="lead">${img(list[0])}</div><div class="members">${list.slice(1).map(img).join('')}</div>`
         : img(list[0]);
-      thumb.classList.toggle('set', list.length > 1);
-      thumb.classList.toggle('landscape', list.length === 1 && !!list[0][1]);
+      thumb.classList.toggle('sides', sides);
+      thumb.classList.toggle('stacked', sides && list.every(x => x[1]));
+      thumb.classList.toggle('set', !sides && list.length > 1);
+      thumb.classList.toggle('landscape', !sides && list.length === 1 && !!list[0][1]);
     }
     thumb.style.display = 'block';
   });

@@ -86,6 +86,17 @@ def thumb_list(cards, pool) -> list[list]:
     return [[db.thumb_url(pool.images[c.id], c.rotate), c.landscape] for c in cards if pool.images.get(c.id)]
 
 
+def side_thumbs(card, pool) -> list[list] | None:
+    """[[front thumbnail url, landscape?], [back url, landscape?]] for a card
+    with images of both faces (an investigator or hero; Pool.backs), else
+    None: the hover preview that shows both sides (data-sides)."""
+    front, back = pool.images.get(card.id), pool.backs.get(card.id)
+    if not (front and back):
+        return None
+    return [[db.thumb_url(front, card.rotate), card.landscape],
+            [db.thumb_url(back, card.back_rotate), card.back_landscape]]
+
+
 _STATIC = Path(__file__).parent / "static"
 _static_versions: dict[str, tuple[float, str]] = {}
 
@@ -115,6 +126,6 @@ def game_name(game_id: str) -> str:
         return game_id
 
 
-templates.env.globals.update(game_name=game_name, static_url=static_url, thumb_list=thumb_list, thumb_url=db.thumb_url, image_url=db.image_url, source_url=SOURCE_URL,
+templates.env.globals.update(game_name=game_name, static_url=static_url, thumb_list=thumb_list, side_thumbs=side_thumbs, thumb_url=db.thumb_url, image_url=db.image_url, source_url=SOURCE_URL,
                              ago=ago, when=when, user_timezone=user_timezone,
                              user_theme=user_theme)

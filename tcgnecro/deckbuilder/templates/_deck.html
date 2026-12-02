@@ -22,11 +22,15 @@
   {% endif %}
 
   {% if identity %}
-  <div class="ident-card" style="--c: {{ plugin.row_color(identity) or 'var(--line)' }}">
+  {# Hover the card for its front and back; click it for the detail view. #}
+  {% set sides = side_thumbs(identity, pool) %}
+  <div class="ident-card" style="--c: {{ plugin.row_color(identity) or 'var(--line)' }}"
+       hx-get="/decks/{{ deck.id }}/card/{{ identity.id }}" hx-target="#detail-body" title="Show both sides">
     {% if pool.images.get(identity.id) %}<img src="{{ thumb_url(pool.images[identity.id], identity.rotate) }}" alt=""
-         class="{{ 'landscape' if identity.landscape }}" data-thumb="{{ thumb_url(pool.images[identity.id], identity.rotate) }}"{% if identity.landscape %} data-landscape{% endif %}>{% endif %}
+         class="{{ 'landscape' if identity.landscape }}"
+         {% if sides %}data-sides='{{ sides|tojson }}'{% else %}data-thumb="{{ thumb_url(pool.images[identity.id], identity.rotate) }}"{% if identity.landscape %} data-landscape{% endif %}{% endif %}>{% endif %}
     <div>
-      <div class="name" style="cursor:pointer" hx-get="/decks/{{ deck.id }}/card/{{ identity.id }}" hx-target="#detail-body">{{ identity.name }}</div>
+      <div class="name">{{ identity.name }}</div>
       <div class="muted small">{{ plugin.config.identity_label }} · {{ plugin.subtitle(identity) }}</div>
     </div>
   </div>

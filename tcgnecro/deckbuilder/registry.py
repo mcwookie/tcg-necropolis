@@ -64,6 +64,7 @@ def pool(conn: sqlite3.Connection, game_id: str) -> Pool:
     built = plugin(game_id).build_pool(rows)
     for card in built.cards.values():
         card.rotate = display_rotation(game_id, card.raw, "front")
+        card.back_rotate = display_rotation(game_id, card.raw, "back")
 
     # A thumbnail per pool card: any front image of the card itself or of a
     # card that aliases to it (a reprint), preferring images without bleed.
@@ -74,6 +75,14 @@ def pool(conn: sqlite3.Connection, game_id: str) -> Pool:
         card_id = built.resolve(r["card_id"])
         if card_id in built.cards:
             built.images[card_id] = str(db.image_path(r["file_path"]))
+    # Likewise each card's own back, when it has one (not the generic backs).
+    for r in conn.execute(
+        "SELECT card_id, file_path FROM images WHERE game_id = ? AND side = 'back' ORDER BY has_bleed DESC",
+        (game_id,),
+    ):
+        card_id = built.resolve(r["card_id"])
+        if card_id in built.cards:
+            built.backs[card_id] = str(db.image_path(r["file_path"]))
 
     with _lock:
         _pools[game_id] = (version, built)
