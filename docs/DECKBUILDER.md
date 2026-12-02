@@ -256,7 +256,13 @@ than silently dropping fields.
 | +/− | `POST /decks/{id}/slots/{card}?delta=±1` | the deck panel, plus that card's list control (out-of-band) |
 | Rename, notes, choices | `POST /decks/{id}/meta` | the deck panel; a choice change also sends `HX-Trigger: filtersChanged`, so the list re-checks legality |
 | Action button | `POST /decks/{id}/action/{key}` | the deck panel with a message |
-| Click a card name | `GET /decks/{id}/card/{card}` | card detail, opened in a `<dialog>` |
+| Click a card name or the identity | `GET /decks/{id}/card/{card}` | card detail, opened in a `<dialog>`; shows the card's own back too (`Pool.backs`) |
+
+`registry.pool` fills `Pool.images` (a front image per card) and `Pool.backs` (the
+card's own `~back` image, when it has one; generic backs aren't listed), and sets each
+card's `rotate` and `back_rotate` from the game's `display_rotation`. The identity in
+the deck panel carries `data-sides` (`side_thumbs()` in `templating.py`) so hovering it
+shows both faces.
 
 Every route loads its deck through `_load(request, deck_id, edit=...)`, which applies
 the ownership rules. A deck you can't see returns 404, and editing one you can only view

@@ -289,7 +289,7 @@ class AhlcgPlugin(DeckbuilderPlugin):
             card_id = pool.resolve(code)
             if card_id in pool.cards:
                 cards[card_id] = apply_taboo(pool.cards[card_id], entry)
-        view = TabooPool(cards, pool.aliases, pool.images, taboo_id=wanted, base=pool)
+        view = TabooPool(cards, pool.aliases, pool.images, pool.backs, taboo_id=wanted, base=pool)
         cache[wanted] = (taboo, view)
         return view
 

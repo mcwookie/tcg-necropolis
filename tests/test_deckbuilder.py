@@ -308,6 +308,40 @@ def test_landscape_cards_show_upright_in_the_builder(client):
     assert "01001@core.png?r=270" in picker and "data-landscape" in picker
 
 
+def test_investigator_shows_front_and_back(client):
+    """Hovering the deck's investigator shows both faces; clicking it opens
+    the detail view with both. Without a back image it falls back to one."""
+    import json, re
+    from PIL import Image
+    from tcgnecro import collections
+
+    conn = db.connect()
+    folder = db.collections_dir() / "ahlcg" / "scans"
+    folder.mkdir(parents=True)
+    Image.new("RGB", (63, 88)).save(folder / "01001@core.png")
+    collections.reindex(conn, warn=lambda _: None)
+    r = client.post("/decks", data={"game": "ahlcg", "identity": "01001"}, follow_redirects=False)
+    deck_id = r.headers["location"].rsplit("/", 1)[1]
+    page = client.get(f"/decks/{deck_id}").text
+    assert "data-sides='" not in page and 'data-thumb="/thumb/ahlcg/scans/01001@core.png?r=270"' in page
+
+    Image.new("RGB", (63, 88)).save(folder / "01001@core~back.png")
+    collections.reindex(conn, warn=lambda _: None)
+    pool = registry.pool(conn, "ahlcg")
+    assert pool.backs["01001"].endswith("01001@core~back.png") and pool.get("01001").back_rotate == 270
+    assert "01016" not in pool.backs                                       # generic backs aren't listed
+
+    page = client.get(f"/decks/{deck_id}").text
+    ident = page[page.index('class="ident-card"'):page.index('class="stats"')]
+    assert f'hx-get="/decks/{deck_id}/card/01001"' in ident               # the whole card opens the detail
+    sides = json.loads(re.search(r"data-sides='([^']+)'", ident).group(1))
+    assert sides == [["/thumb/ahlcg/scans/01001@core.png?r=270", True],
+                     ["/thumb/ahlcg/scans/01001@core~back.png?r=270", True]]
+    detail = client.get(f"/decks/{deck_id}/card/01001").text
+    assert "/image/ahlcg/scans/01001@core.png?r=270" in detail
+    assert "/image/ahlcg/scans/01001@core~back.png?r=270" in detail
+
+
 def test_card_list_is_grouped_by_type_and_sorted_by_name(client, monkeypatch):
     import re
     r = client.post("/decks", data={"game": "ahlcg", "identity": "01001"}, follow_redirects=False)

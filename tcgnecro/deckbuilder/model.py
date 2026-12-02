@@ -47,10 +47,16 @@ class DeckCard:
     # Clockwise degrees to show the card's front image upright (landscape
     # cards are stored sideways). Set by registry.pool from the game's rule.
     rotate: int = 0
+    # The same for the card's back face (Pool.backs), which can differ.
+    back_rotate: int = 0
 
     @property
     def landscape(self) -> bool:
         return self.rotate in (90, 270)
+
+    @property
+    def back_landscape(self) -> bool:
+        return self.back_rotate in (90, 270)
 
     def get(self, key, default=None):
         return self.attrs.get(key, default)
@@ -66,6 +72,9 @@ class Pool:
     aliases: dict[str, str] = field(default_factory=dict)
     # card id -> path of a front image in some collection, for thumbnails
     images: dict[str, str] = field(default_factory=dict)
+    # card id -> path of the card's own back image (`~back`), for cards
+    # printed with a unique back (an investigator, a Marvel hero's other face)
+    backs: dict[str, str] = field(default_factory=dict)
 
     def resolve(self, card_id: str) -> str:
         return self.aliases.get(card_id, card_id)

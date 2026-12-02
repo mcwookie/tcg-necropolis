@@ -1,9 +1,13 @@
-{# Card detail, shown in the #detail dialog. Full-size image, turned upright. #}
-<div class="detail {{ 'landscape' if card.landscape }}">
-  <div>
+{# Card detail, shown in the #detail dialog. Full-size image, turned upright,
+   with the card's back beneath it when it has its own (an investigator). #}
+{% set back = pool.backs.get(card.id) %}
+<div class="detail {{ 'landscape' if card.landscape or (back and card.back_landscape) }}">
+  <div class="faces">
     {% if pool.images.get(card.id) %}<img src="{{ image_url(pool.images[card.id], card.rotate) }}" alt="{{ card.name }}"
          style="background: url('{{ thumb_url(pool.images[card.id], card.rotate) }}') center / cover">
     {% else %}<p class="muted small">No image in your collections.</p>{% endif %}
+    {% if back %}<img src="{{ image_url(back, card.back_rotate) }}" alt="{{ card.name }} (back)"
+         style="background: url('{{ thumb_url(back, card.back_rotate) }}') center / cover">{% endif %}
   </div>
   <div>
     <h3 style="margin:0">{{ card.name }}</h3>
