@@ -289,6 +289,8 @@ Every change is saved immediately; there is no save button.
 ```bash
 tcgnecro catalog [GAME...] [--refresh]   # load card data; --refresh re-downloads (ahlcg)
 tcgnecro import FILE [--name NAME] [--game GAME]   # unzip a collection archive (.pnx/.zip) and index it
+tcgnecro import-fmc FILE --prefix P [--cycle N] [--images COLLECTION [--workers N]] [--dry-run]
+                                         # Arkham fan content from arkham.build as custom cards (docs/CUSTOM_CARDS.md)
 tcgnecro reindex                         # rescan collection folders after adding/fixing images
 tcgnecro list                            # collections and image counts
 tcgnecro remove NAME [--game GAME]       # delete a collection folder (--game if two games share the name)

@@ -33,6 +33,60 @@ def cmd_import(args):
     _reindex(conn)
 
 
+def cmd_import_fmc(args):
+    from tcgnecro.games.ahlcg import fmc
+    from tcgnecro.games.custom import custom_dir
+
+    try:
+        data = fmc.read_fmc(Path(args.file))
+        folder = custom_dir("ahlcg")
+        existing_packs = fmc._read_existing(folder / "packs.json")
+        previous = fmc.previous_codes(fmc._read_existing(folder / "cards.json"))
+        if args.cycle is None:
+            # Pack codes don't depend on the cycle, so a first pass finds them.
+            codes = {p["code"] for p in fmc.convert(data, args.prefix).packs}
+            args.cycle = fmc.next_cycle(existing_packs, codes)
+        converted = fmc.convert(data, args.prefix, args.cycle, previous)
+    except fmc.FmcError as e:
+        sys.exit(f"error: {e}")
+    name = (data.get("meta") or {}).get("name") or args.file
+    for message in converted.warnings:
+        print(f"  warning: {message}", file=sys.stderr)
+    print(f"{name}: {len(converted.cards)} cards in {len(converted.packs)} pack(s) "
+          f"({', '.join(p['code'] + ' ' + p['name'] for p in converted.packs)}), cycle {args.cycle}")
+    if args.dry_run:
+        for card in converted.cards:
+            print(f"  {card['code']:10} {card.get('type_code', ''):12} {card['name']}  ({card['fmc_code']})")
+        print("Dry run: nothing written.")
+        return
+
+    result = fmc.write_custom(folder, converted)
+    for backup in result["backups"]:
+        print(f"  backed up {backup.name}")
+    print(f"Wrote {folder}: {len(converted.cards)} cards ({result['replaced_cards']} replaced from an earlier "
+          f"import, {result['kept_cards']} other custom cards kept)")
+
+    if args.images:
+        target = db.collections_dir() / "ahlcg" / args.images
+
+        tty = sys.stdout.isatty()
+
+        def progress(done, total, filename):
+            if tty:
+                print(f"\r  images {done}/{total}", end="\n" if done == total else "", flush=True)
+            elif done % 50 == 0 or done == total:
+                print(f"  images {done}/{total}", flush=True)
+
+        got = fmc.download_images(converted, target, overwrite=args.overwrite_images, progress=progress,
+                                  workers=args.workers)
+        print(f"Images in {target}: {got['saved']} downloaded, {got['skipped']} already there")
+        for filename, error in got["failed"]:
+            print(f"  failed: {filename}: {error}", file=sys.stderr)
+    print("Next: tcgnecro catalog ahlcg && tcgnecro reindex (Docker: docker compose restart app)")
+    if args.images and got["failed"]:
+        sys.exit(f"{len(got['failed'])} image(s) failed; run the same command again to retry them")
+
+
 def cmd_reindex(args):
     _reindex(db.connect())
 
@@ -166,6 +220,20 @@ def main(argv=None):
     p.add_argument("--game", choices=GAME_MODULES,
                    help="the game the cards are for; needed when the archive has no manifest.toml")
     p.set_defaults(func=cmd_import)
+
+    p = sub.add_parser("import-fmc", help="add an arkham.build fan-made content file (Arkham) as custom cards")
+    p.add_argument("file", help="the fan-made content JSON ({meta, data: {cards, packs}})")
+    p.add_argument("--prefix", required=True,
+                   help="start of the new card and pack codes, e.g. zdm (cards zdm001..., pack zdm)")
+    p.add_argument("--cycle", type=int,
+                   help="cycle_position, which groups packs on the Collection page; give an earlier "
+                        "import's number to group with it (default: a new group from 900 up)")
+    p.add_argument("--images", metavar="COLLECTION",
+                   help="also download card images into collections/ahlcg/COLLECTION/")
+    p.add_argument("--overwrite-images", action="store_true", help="download images that are already there again")
+    p.add_argument("--workers", type=int, default=6, help="images downloaded at once (default 6)")
+    p.add_argument("--dry-run", action="store_true", help="show the cards and codes; write nothing")
+    p.set_defaults(func=cmd_import_fmc)
 
     sub.add_parser("reindex", help="rescan collection folders").set_defaults(func=cmd_reindex)
     sub.add_parser("list", help="list collections").set_defaults(func=cmd_list)
