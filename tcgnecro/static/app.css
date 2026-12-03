@@ -331,3 +331,24 @@ h2.welcome { margin: 0 0 4px; font-size: 24px; }
 .query-help code { font-size: 12px; background: var(--hover); padding: 0 3px; border-radius: 3px; }
 .query-error { color: var(--bad); border: 1px solid var(--bad); border-radius: 6px; padding: 6px 10px; margin: 0 0 8px; overflow-wrap: anywhere; }
 .print-these { padding: 4px 10px; white-space: nowrap; }
+
+/* Card viewer list: one card per line (reads top to bottom), with its set and
+   encounter set position; thumbnails: a grid of card images. */
+.viewer-rows .vrow { grid-template-columns: minmax(0, 1fr) auto auto; }
+.vrow .set-info { display: flex; flex-direction: column; align-items: flex-end; text-align: right; gap: 1px; }
+@media (max-width: 600px) {
+  .viewer-rows .vrow { grid-template-columns: minmax(0, 1fr) auto; }
+  .vrow .set-info { grid-column: 1 / -1; grid-row: 2; flex-direction: row; flex-wrap: wrap; gap: 2px 10px;
+                    align-items: baseline; text-align: left; margin-top: -2px; }
+}
+.thumb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.thumb-grid .tile { margin: 0; cursor: pointer; min-width: 0; }
+.thumb-grid .tile.landscape { grid-column: span 2; }
+.thumb-grid .tile img { width: 100%; border-radius: 6px; display: block; background: var(--hover); }
+.thumb-grid .tile .noimg { aspect-ratio: 63 / 88; border: 1px dashed var(--line); border-radius: 6px;
+                           display: flex; align-items: center; justify-content: center; text-align: center; padding: 8px; }
+.thumb-grid .tile.landscape .noimg { aspect-ratio: 88 / 63; }
+.thumb-grid figcaption { font-size: 12px; margin-top: 4px; display: flex; flex-direction: column; }
+.thumb-grid figcaption b { font-weight: 500; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thumb-grid figcaption .muted span { display: block; }
+@media (max-width: 600px) { .thumb-grid { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; } }

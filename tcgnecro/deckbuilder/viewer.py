@@ -26,6 +26,7 @@ What's different:
 """
 
 import threading
+from dataclasses import dataclass
 
 import json
 from urllib.parse import urlencode
@@ -43,7 +44,9 @@ from tcgnecro.templating import templates
 
 router = APIRouter(prefix="/games/{game_id}/cards")
 
-GROUPINGS = [("type", "Card type"), ("set", "Set")]
+GROUPINGS = [("type", "Card type"), ("set", "Set"), ("encounter", "Encounter set")]
+VIEWS = [("list", "List"), ("thumbs", "Thumbnails")]
+PAGE_SIZE = 240   # entries per "Show more"
 SHOW = [("all", "All cards"), ("deck", "Cards for decks"), ("other", "Other cards (encounter, scenario…)")]
 TYPE_KEYS = ("type_code", "card_type", "type", "kind")   # where catalogs keep a card's type
 EXTRA = "_viewer_extra"   # attrs flag on cards the deck builder's pool leaves out
@@ -73,15 +76,16 @@ def _viewer_pool(conn, game_id: str, plugin, pool: Pool) -> Pool:
                  "kind": kind, EXTRA: True}
         card = DeckCard(r["id"], r["title"], name, attrs, raw)
         card.rotate = display_rotation(game_id, raw, "front")
+        card.back_rotate = display_rotation(game_id, raw, "back")
         extras[card.id] = card
-    images = dict(pool.images)
+    images, backs = dict(pool.images), dict(pool.backs)
     for r in conn.execute(
-        "SELECT card_id, file_path FROM images WHERE game_id = ? AND side = 'front' ORDER BY has_bleed DESC",
+        "SELECT card_id, side, file_path FROM images WHERE game_id = ? ORDER BY has_bleed DESC",
         (game_id,),
     ):
-        if r["card_id"] in extras:
-            images[r["card_id"]] = str(db.image_path(r["file_path"]))
-    built = Pool({**pool.cards, **extras}, aliases=pool.aliases, images=images)
+        if r["card_id"] in extras:   # fronts for thumbnails; a card's own back, if it has one
+            (images if r["side"] == "front" else backs)[r["card_id"]] = str(db.image_path(r["file_path"]))
+    built = Pool({**pool.cards, **extras}, aliases=pool.aliases, images=images, backs=backs)
     with _lock:
         _cache[game_id] = (pool, built)
     return built
@@ -89,6 +93,66 @@ def _viewer_pool(conn, game_id: str, plugin, pool: Pool) -> Pool:
 
 def is_extra(card: DeckCard) -> bool:
     return bool(card.get(EXTRA))
+
+
+def quantity(card: DeckCard) -> int:
+    """Copies of the card in its pack / encounter set (the catalog's count
+    where it has one, as the proxy printer uses), else 1."""
+    qty = card.raw.get("quantity")
+    return qty if isinstance(qty, int) and qty > 0 else 1
+
+
+def encounter(card: DeckCard) -> tuple[str, str, int | None] | None:
+    """(code, name, position of the first copy) of the card's encounter set
+    (Arkham) or card set (Marvel Champions), or None."""
+    raw = card.raw
+    code = raw.get("encounter_code") or raw.get("card_set_code")
+    if not code:
+        return None
+    position = raw.get("encounter_position", raw.get("set_position"))
+    return (code, raw.get("encounter_name") or raw.get("card_set_name") or code,
+            position if isinstance(position, int) else None)
+
+
+_totals: dict[str, tuple[Pool, dict[str, int]]] = {}
+
+
+def _encounter_totals(game_id: str, pool: Pool) -> dict[str, int]:
+    """Encounter set code -> cards in it, counting every copy (the "/7" of 3/7)."""
+    with _lock:
+        cached = _totals.get(game_id)
+        if cached and cached[0] is pool:
+            return cached[1]
+    totals: dict[str, int] = {}
+    for card in pool.cards.values():
+        if enc := encounter(card):
+            totals[enc[0]] = totals.get(enc[0], 0) + quantity(card)
+    with _lock:
+        _totals[game_id] = (pool, totals)
+    return totals
+
+
+@dataclass
+class Entry:
+    """One line (or thumbnail) of the viewer: a card, or one copy of it."""
+
+    card: DeckCard
+    copy: int                    # which copy, from 1
+    copies: int
+    pack: str                    # the printing shown: pack id ("" if none)...
+    position: int | None         # ...and its number in that pack
+    encounter: tuple | None      # encounter(card)
+    encounter_total: int | None
+
+    @property
+    def id(self) -> str:
+        return self.card.id
+
+    @property
+    def enc_position(self) -> int | None:
+        """This copy's number in its encounter set (copies run on: 6, 7, 8)."""
+        start = self.encounter[2] if self.encounter else None
+        return None if start is None else start + self.copy - 1
 
 
 class ViewerPlugin:
@@ -132,7 +196,7 @@ class ViewerPlugin:
             ("Code", card.id),
         ]
         return [(k, v) for k, v in fields if v]
-NUMBER_SORT = ("number", "Set number")   # added to the game's sorts here
+NUMBER_SORT = ("number", "Set, then number")   # added to the game's sorts here (and the default)
 
 
 def _blank_deck(game_id: str) -> Deck:
@@ -182,6 +246,7 @@ def _rows(request: Request, game_id: str, offset: int = 0) -> dict:
     pack_order = {pid: i for i, pid in enumerate(pack_names)}
     chosen = [p for p in dict.fromkeys(params.getlist("set")) if p in pack_names]
     grouping = params.get("group") if params.get("group") in dict(GROUPINGS) else GROUPINGS[0][0]
+    enc_totals = _encounter_totals(game_id, pool)
 
     show = params.get("show") if params.get("show") in dict(SHOW) else SHOW[0][0]
     cards = filters.apply(plugin, values, deck, pool, owned)
@@ -200,47 +265,74 @@ def _rows(request: Request, game_id: str, offset: int = 0) -> dict:
                  if p in pack_order and (not chosen or p in chosen)]
         return min(found) if found else (len(pack_order), 0, "", card.id)
 
-    sorts = [s.key for s in plugin.config.sorts] + [NUMBER_SORT[0]]
-    sort_key = params.get("sort") if params.get("sort") in sorts else (
-        NUMBER_SORT[0] if grouping == "set" else sorts[0])
+    # Set number (set, then number in it) is the default sort.
+    sorts = [NUMBER_SORT[0]] + [s.key for s in plugin.config.sorts]
+    sort_key = params.get("sort") if params.get("sort") in sorts else NUMBER_SORT[0]
     if sort_key == NUMBER_SORT[0]:
         cards = filters.sort(cards, plugin.config, None)   # ties broken by the game's default sort
         cards.sort(key=lambda c: first_printing(c)[:2])
     else:
         cards = filters.sort(cards, plugin.config, sort_key)
 
+    # One entry per copy (a pack's or encounter set's duplicates), or per card.
+    every_copy = params.get("copies") != "one"
+    entries = []
+    for card in cards:
+        _, position, pack, _ = first_printing(card)
+        enc = encounter(card)
+        n = quantity(card) if every_copy else 1
+        entries += [Entry(card, k, n, pack, position if pack else None, enc,
+                          enc_totals.get(enc[0]) if enc else None) for k in range(1, n + 1)]
+
     if grouping == "set":
-        pack_ids = list(pack_names)
-        group_of = {c.id: pack_ids[i] if (i := first_printing(c)[0]) < len(pack_ids) else "" for c in cards}
+        group_of = {c.id: first_printing(c)[2] for c in cards}
         rank = lambda g: pack_order.get(g, len(pack_order))
         label = lambda g: pack_names.get(g, "No set")
+    elif grouping == "encounter":
+        group_of = {c.id: (encounter(c) or ("",))[0] for c in cards}
+        first_seen: dict[str, tuple] = {}
+        for c in cards:   # sets in the order their first card is printed
+            g = group_of[c.id]
+            first_seen[g] = min(first_seen.get(g, (len(pack_order) + 1,)), first_printing(c)[:2])
+        rank = lambda g: (g == "", first_seen.get(g, ()))
+        names = {g: enc[1] for c in cards if (enc := encounter(c)) for g in [enc[0]]}
+        label = lambda g: names.get(g) or ("No encounter set" if game_has_encounters else "No set")
     else:
         group_of = {c.id: view.group_of(c) for c in cards}
         known = {g.value for g in plugin.config.groups}
         rank = plugin.config.group_order
         label = lambda g: plugin.config.group_label(g) if g in known else g.replace("_", " ").title()
-    cards.sort(key=lambda c: (rank(group_of[c.id]), group_of[c.id]))
-    group_counts: dict[str, int] = {}
-    for c in cards:
-        group_counts[group_of[c.id]] = group_counts.get(group_of[c.id], 0) + 1
+    game_has_encounters = bool(enc_totals)
 
-    size = plugin.config.page_size or max(len(cards), 1)
+    def within(e: "Entry"):
+        """Encounter sets read in their own order (1/7, 2/7...)."""
+        if grouping == "encounter" and sort_key == NUMBER_SORT[0] and e.enc_position is not None:
+            return e.enc_position
+        return 0
+    entries.sort(key=lambda e: (rank(group_of[e.id]), group_of[e.id], within(e)))
+    group_counts: dict[str, int] = {}
+    for e in entries:
+        group_counts[group_of[e.id]] = group_counts.get(group_of[e.id], 0) + 1
+
+    size = PAGE_SIZE
+    layout = params.get("view") if params.get("view") in dict(VIEWS) else VIEWS[0][0]
     qs = (filters.query_string(plugin.config, values) + [("set", p) for p in chosen]
           + ([("show", show)] if show != SHOW[0][0] else [])
           + ([("query", query_text)] if query_text else [])
-          + ([("sort", sort_key)] if params.get("sort") else [])
-          + ([("group", grouping)] if grouping != GROUPINGS[0][0] else []))
+          + ([("sort", sort_key)] if sort_key != NUMBER_SORT[0] else [])
+          + ([("group", grouping)] if grouping != GROUPINGS[0][0] else [])
+          + ([("copies", "one")] if not every_copy else [])
+          + ([("view", layout)] if layout != VIEWS[0][0] else []))
     base = f"/games/{game_id}/cards"
     return {
         "browse": True,
         "deck": deck,
         "plugin": view,
         "pool": pool,
-        "cards": cards[offset:offset + size],
-        "page_groups": _page_groups(cards, offset, size, group_of, group_counts, plugin, label),
-        "total": len(cards),
+        "page_groups": _page_groups(entries, offset, size, group_of, group_counts, plugin, label),
+        "total": len(entries),
         "offset": offset,
-        "next_offset": offset + size if offset + size < len(cards) else None,
+        "next_offset": offset + size if offset + size < len(entries) else None,
         "query": urlencode(qs),
         "values": values,
         "query_text": query_text,
@@ -248,13 +340,17 @@ def _rows(request: Request, game_id: str, offset: int = 0) -> dict:
         "section": "main",
         "sections": [],
         "sort_key": sort_key,
-        "sort_choices": [(s.key, s.label) for s in plugin.config.sorts] + [NUMBER_SORT],
-        "groupings": GROUPINGS,
+        "sort_choices": [NUMBER_SORT] + [(s.key, s.label) for s in plugin.config.sorts],
+        "groupings": GROUPINGS if game_has_encounters else [g for g in GROUPINGS if g[0] != "encounter"],
+        "grouping": grouping,
         "show_choices": SHOW,
         "show": show,
-        "grouping": grouping,
+        "views": VIEWS,
+        "layout": layout,
+        "every_copy": every_copy,
         "set_groups": pack_groups,
         "chosen_sets": chosen,
+        "pack_names": pack_names,
         "owned": owned,
         "can_edit": False,
         "list_url": f"{base}/list",
@@ -278,7 +374,7 @@ def viewer(request: Request, game_id: str):
 @router.get("/list", response_class=HTMLResponse)
 def card_list(request: Request, game_id: str, offset: int = 0):
     ctx = _rows(request, game_id, offset)
-    response = templates.TemplateResponse(request, "_cards.html", ctx)
+    response = templates.TemplateResponse(request, "_viewer_cards.html", ctx)
     if offset == 0:
         # Keep the filters in the address bar, so reload and back work.
         response.headers["HX-Push-Url"] = f"/games/{game_id}/cards?{ctx['query']}"

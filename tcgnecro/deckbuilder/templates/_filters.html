@@ -156,9 +156,17 @@
   {% endif %}
   {% if groupings is defined %}
     <label class="f" for="group">Group by</label>
-    <select name="group" id="group" onchange="if (this.value === 'set' && this.form.sort) this.form.sort.value = 'number'">
+    <select name="group" id="group" onchange="if (this.value !== 'type' && this.form.sort) this.form.sort.value = 'number'">
       {% for key, label in groupings %}<option value="{{ key }}" {{ "selected" if key == grouping }}>{{ label }}</option>{% endfor %}
     </select>
+  {% endif %}
+  {% if views is defined %}
+    {# Card viewer display: list or thumbnails, and duplicates listed once per copy or not. #}
+    <label class="f" for="view">Show as</label>
+    <select name="view" id="view">
+      {% for key, label in views %}<option value="{{ key }}" {{ "selected" if key == layout }}>{{ label }}</option>{% endfor %}
+    </select>
+    <label class="check" style="margin-top:8px"><input type="checkbox" name="copies" value="one" {{ "checked" if not every_copy }}> One line per card (hide duplicate copies)</label>
   {% endif %}
   <p><a class="small" href="{{ reset_url if reset_url is defined else '/decks/' ~ deck.id }}">Reset filters</a></p>
 </form>

@@ -1,0 +1,107 @@
+"""The card viewer with encounter cards: every copy listed, set and encounter
+positions, grouping by encounter set, thumbnails, and card backs."""
+
+import re
+
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from tcgnecro import collections, db, users
+from tcgnecro.deckbuilder import registry
+from tcgnecro.games import Card, CardVersion, Catalog, Pack
+from tests.test_deckbuilder import CARDS
+
+
+def enc(code, name, type_code, position, qty=1, **extra):
+    return {"code": code, "name": name, "real_name": name, "type_code": type_code, "faction_code": "mythos",
+            "pack_code": "core", "position": int(code[-3:]), "quantity": qty,
+            "encounter_code": "torch", "encounter_name": "The Gathering", "encounter_position": position,
+            "text": "", **extra}
+
+
+# The Gathering: 1 + 3 + 2 = 6 cards, in encounter set order.
+ENCOUNTER = [
+    enc("01111", "Study", "location", 1, back_text="The back"),
+    enc("01160", "Ghoul Minion", "enemy", 2, qty=3),
+    enc("01163", "Grasping Hands", "treachery", 5, qty=2),
+]
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("TCGNECRO_DATA", str(tmp_path))
+    users._cache = None
+    registry._pools.clear()
+    catalog = Catalog("ahlcg", "Arkham", packs=[Pack("core", "Core Set", "2016", group="Core Set", group_order=1)])
+    for c in [*CARDS, *ENCOUNTER]:   # (no other encounter sets)
+        if c.get("duplicate_of_code") or c.get("encounter_code") not in (None, "torch"):
+            continue
+        catalog.cards.append(Card(c["code"], c["name"] + (f" ({c['xp']})" if c.get("xp") else ""), "player", c))
+        catalog.versions.append(CardVersion(c["code"], "core", c["position"]))
+    conn = db.connect()
+    db.store_catalog(conn, catalog)
+    folder = tmp_path / "collections" / "ahlcg" / "scans"
+    folder.mkdir(parents=True)
+    for name in ("01111@core.png", "01111@core~back.png", "01160@core.png"):
+        Image.new("RGB", (630, 880), "gray").save(folder / name)
+    collections.reindex(conn, warn=lambda _: None)
+    conn.close()
+    from tcgnecro.web import app
+    c = TestClient(app)
+    c.post("/login/setup", data={"name": "Brian"})
+    yield c
+    registry._pools.clear()
+    users._cache = None
+
+
+def names(html):
+    return re.findall(r'class="name"[^>]*>([^<]+)', html)
+
+
+def headings(html):
+    return [h.rsplit(" (", 1)[0] for h in re.findall(r'<h3 class="list-group">([^<]+)</h3>', html)]
+
+
+def test_every_copy_is_listed_with_its_encounter_position(client):
+    html = client.get("/games/ahlcg/cards/list?f=1&show=other").text
+    assert names(html).count("Ghoul Minion") == 3 and names(html).count("Grasping Hands") == 2
+    for n in (2, 3, 4):
+        assert f"The Gathering {n}/6" in html
+    assert "The Gathering 6/6" in html and "Core Set #160" in html
+    one = client.get("/games/ahlcg/cards/list?f=1&show=other&copies=one").text
+    assert names(one).count("Ghoul Minion") == 1
+
+
+def test_default_sort_is_set_then_number(client):
+    html = client.get("/games/ahlcg/cards?show=other").text
+    assert 'value="number" selected' in html
+    assert names(client.get("/games/ahlcg/cards/list?f=1&show=other&copies=one").text) == \
+        ["Ghoul Minion", "Study", "Grasping Hands"]   # by type (Enemy, Location, Treachery), then number
+    by_set = names(client.get("/games/ahlcg/cards/list?f=1&show=other&copies=one&group=set").text)
+    assert by_set == ["Study", "Ghoul Minion", "Grasping Hands"]   # 111, 160, 163
+
+
+def test_group_by_encounter_set_in_set_order(client):
+    html = client.get("/games/ahlcg/cards/list?f=1&group=encounter").text
+    groups = headings(html)
+    assert groups[0] == "The Gathering" and groups[-1] == "No encounter set"
+    listed = names(html)
+    gathering = listed[:6]
+    assert gathering == ["Study", "Ghoul Minion", "Ghoul Minion", "Ghoul Minion", "Grasping Hands", "Grasping Hands"]
+    assert '>Encounter set</option>' in client.get("/games/ahlcg/cards").text
+
+
+def test_thumbnail_view(client):
+    html = client.get("/games/ahlcg/cards/list?f=1&show=other&view=thumbs").text
+    assert 'class="thumb-grid"' in html and html.count('<figure class="tile') == 6
+    assert "No image" in html                                    # Grasping Hands has no scan
+    assert "view=thumbs" in client.get("/games/ahlcg/cards/list?f=1&view=thumbs").headers["HX-Push-Url"]
+
+
+def test_double_sided_cards_show_both_faces(client):
+    html = client.get("/games/ahlcg/cards/list?f=1&show=other&copies=one").text
+    study = re.search(r'<div class="name"[^>]*01111[^>]*>', html).group(0)
+    assert "data-sides" in study and "01111@core~back.png" in study
+    detail = client.get("/games/ahlcg/cards/01111").text
+    assert "01111@core~back.png" in detail and "The back" in detail
