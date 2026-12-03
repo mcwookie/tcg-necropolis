@@ -25,6 +25,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
 from tcgnecro import db, ownership
+from tcgnecro.decklist import CardRequest, pack_cards, pick_printings
 from tcgnecro.deckbuilder import filters
 from tcgnecro.deckbuilder.model import Deck, DeckCard
 from tcgnecro.deckbuilder.routes import _game, _owned, _page_groups, _run_query
@@ -47,12 +48,12 @@ def _packs(conn, game_id: str) -> tuple[list[tuple[str, list]], dict[str, str]]:
     return groups, {p["id"]: p["name"] for _, packs in groups for p in packs}
 
 
-def _versions(conn, game_id: str, pool) -> dict[str, list[tuple[str, int]]]:
-    """Pool card id -> [(pack id, position)] for every printing of it
-    (reprint codes count for the card the pool shows)."""
-    out: dict[str, list[tuple[str, int]]] = {}
+def _versions(conn, game_id: str, pool) -> dict[str, list[tuple[str, int, str]]]:
+    """Pool card id -> [(pack id, position, catalog card id)] for every
+    printing of it (reprint codes count for the card the pool shows)."""
+    out: dict[str, list[tuple[str, int, str]]] = {}
     for r in conn.execute("SELECT card_id, pack_id, position FROM card_versions WHERE game_id = ?", (game_id,)):
-        out.setdefault(pool.resolve(r["card_id"]), []).append((r["pack_id"], r["position"] or 0))
+        out.setdefault(pool.resolve(r["card_id"]), []).append((r["pack_id"], r["position"] or 0, r["card_id"]))
     return out
 
 
@@ -81,23 +82,23 @@ def _rows(request: Request, game_id: str, offset: int = 0) -> dict:
     cards = filters.apply(plugin, values, deck, pool, owned)
     if chosen:
         wanted = set(chosen)
-        cards = [c for c in cards if any(p in wanted for p, _ in versions.get(c.id, ()))]
+        cards = [c for c in cards if any(p in wanted for p, _, _ in versions.get(c.id, ()))]
     query_text = params.get("query", "").strip()
     cards, query_error = _run_query(query_text, cards, deck, pool, owned)
 
-    def first_printing(card: DeckCard) -> tuple[int, int]:
-        """(pack order, position) of the card's first printing, among the
-        chosen sets if any."""
-        found = [(pack_order[p], pos) for p, pos in versions.get(card.id, ())
+    def first_printing(card: DeckCard) -> tuple[int, int, str, str]:
+        """(pack order, position, pack id, catalog card id) of the card's
+        first printing, among the chosen sets if any."""
+        found = [(pack_order[p], pos, p, cid) for p, pos, cid in versions.get(card.id, ())
                  if p in pack_order and (not chosen or p in chosen)]
-        return min(found) if found else (len(pack_order), 0)
+        return min(found) if found else (len(pack_order), 0, "", card.id)
 
     sorts = [s.key for s in plugin.config.sorts] + [NUMBER_SORT[0]]
     sort_key = params.get("sort") if params.get("sort") in sorts else (
         NUMBER_SORT[0] if grouping == "set" else sorts[0])
     if sort_key == NUMBER_SORT[0]:
         cards = filters.sort(cards, plugin.config, None)   # ties broken by the game's default sort
-        cards.sort(key=first_printing)
+        cards.sort(key=lambda c: first_printing(c)[:2])
     else:
         cards = filters.sort(cards, plugin.config, sort_key)
 
@@ -147,6 +148,10 @@ def _rows(request: Request, game_id: str, offset: int = 0) -> dict:
         "list_url": f"{base}/list",
         "reset_url": base,
         "detail_base": f"{base}/",
+        "can_print": bool(pool.images),
+        # For the print list (print_list below), not the templates.
+        "all_cards": cards,
+        "first_printing": first_printing,
     }
 
 
@@ -166,6 +171,36 @@ def card_list(request: Request, game_id: str, offset: int = 0):
         # Keep the filters in the address bar, so reload and back work.
         response.headers["HX-Push-Url"] = f"/games/{game_id}/cards?{ctx['query']}"
     return response
+
+
+@router.get("/print-list")
+def print_list(request: Request, game_id: str):
+    """The filtered cards as rows for the proxy printer's list (its page adds
+    them when opened from the viewer's "Print these cards" link). One row per
+    card: its first printing among the chosen sets (else its first printing
+    anywhere), as many copies as that pack has. Cards without an image are
+    named in `no_image` instead, as /api/parse does."""
+    from tcgnecro.web import _list_item   # web.py mounts this router
+    ctx = _rows(request, game_id)
+    picks = [(card, ctx["first_printing"](card)) for card in ctx["all_cards"]]
+    conn = db.connect()
+    try:
+        cards = {}
+        for _, (_, _, pack, cid) in picks:
+            if pack and pack not in cards:
+                cards[pack] = {r.card_id: (r, qty) for r, qty in pack_cards(conn, game_id, pack)}
+        wanted = [cards[pack][cid] if pack and cid in cards[pack] else (CardRequest(card.title, card.id), 1)
+                  for card, (_, _, pack, cid) in picks]
+        printings = pick_printings(conn, game_id, [r for r, _ in wanted])
+    finally:
+        conn.close()
+    items, no_image = [], []
+    for (req, qty), printing in zip(wanted, printings):
+        if printing is None:
+            no_image.append(req.title)
+        else:
+            items.append(_list_item(req, printing, qty))
+    return {"items": items, "no_image": no_image}
 
 
 @router.get("/{card_id}", response_class=HTMLResponse)

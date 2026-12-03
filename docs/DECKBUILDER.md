@@ -266,7 +266,10 @@ Templates know they are in the viewer by `browse`: card rows have no +/− contr
 details leave out deck legality. A blank `Deck` stands in wherever plugin hooks expect
 one. Toggle filters other than `owned` need a deck and are dropped. The viewer adds
 `set=<pack id>` (repeatable; matched through `card_versions`, like ownership),
-`group=set`, and a `number` sort (set number).
+`group=set`, and a `number` sort (set number). Its "Print these cards" link opens
+`/proxies?game=<game>&cards=<the viewer's filters>`; the Proxies page then fetches
+`GET /games/{game}/cards/print-list?<filters>` (rows shaped like the pack picker's) and
+adds them to its list.
 
 Every route loads its deck through `_load(request, deck_id, edit=...)`, which applies
 the ownership rules. A deck you can't see returns 404, and editing one you can only view

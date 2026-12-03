@@ -146,6 +146,11 @@ for its image.
   switches the sort to **Set number**. A card in more than one chosen set is listed
   under the first.
 - **Only cards I own** starts switched off here, even once your collection is set up.
+- **Print these cards** (above the list, when the game has scans) adds every card the
+  filters show, not just the first page, to the Proxies page's list and opens it. Each
+  card comes from its first chosen set (or its first set, if none are chosen), with as
+  many copies as that set has. Cards with no scan are named instead. The cards are
+  added to whatever is already in the list.
 - The filters are kept in the address, so a filtered view can be bookmarked or shared.
 
 ## Decks page

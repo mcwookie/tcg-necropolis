@@ -320,3 +320,4 @@ h2.welcome { margin: 0 0 4px; font-size: 24px; }
 .query-help td:first-child .muted { white-space: normal; }
 .query-help code { font-size: 12px; background: var(--hover); padding: 0 3px; border-radius: 3px; }
 .query-error { color: var(--bad); border: 1px solid var(--bad); border-radius: 6px; padding: 6px 10px; margin: 0 0 8px; overflow-wrap: anywhere; }
+.print-these { padding: 4px 10px; white-space: nowrap; }

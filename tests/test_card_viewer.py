@@ -101,3 +101,58 @@ def test_deck_builder_filters_still_render(client):
     assert 'name="set"' not in page and "in_deck" in page
     assert f'href="/decks/{deck_id}">Reset filters' in page
     assert f'/decks/{deck_id}/card/01016' in page
+
+
+# ----- printing from the viewer -------------------------------------------------
+
+import pytest  # noqa: E402
+from PIL import Image  # noqa: E402
+
+from tcgnecro import collections  # noqa: E402
+
+
+@pytest.fixture
+def printable(client, tmp_path):
+    """Scans for Core Machete, Revised Core Machete (01516) and Zoey; Tony has none."""
+    folder = tmp_path / "collections" / "ahlcg" / "scans"
+    folder.mkdir(parents=True)
+    for name in ("01016@core.png", "01516@rcore.png", "02001@dwl.png"):
+        Image.new("RGB", (630, 880), "gray").save(folder / name)
+    from tcgnecro import db
+    conn = db.connect()
+    collections.reindex(conn, warn=lambda _: None)
+    conn.close()
+    return client
+
+
+def test_print_link_only_when_the_game_has_scans(client):
+    assert "print-these" not in client.get("/games/ahlcg/cards/list?f=1").text
+
+
+def test_print_link_carries_the_filters(printable):
+    html = printable.get("/games/ahlcg/cards/list?f=1&set=dwl&q=zoey").text
+    link = re.search(r'class="btn ghost small print-these" href="([^"]+)"', html).group(1)
+    assert link.startswith("/proxies?game=ahlcg&cards=") and "set%3Ddwl" in link and "q%3Dzoey" in link
+    assert "Print this card" in html
+
+
+def test_print_list_uses_the_chosen_sets_printing_and_quantity(printable):
+    data = printable.get("/games/ahlcg/cards/print-list?f=1&set=rcore").json()
+    assert [(i["card_id"], i["pack"], i["qty"], i["has_image"]) for i in data["items"]] == [("01516", "rcore", 2, True)]
+    # In two chosen sets, a card is printed once, from the first.
+    data = printable.get("/games/ahlcg/cards/print-list?f=1&set=core&set=rcore&q=machete").json()
+
+    machetes = [i for i in data["items"] if i["title"] == "Machete"]
+    assert [(i["card_id"], i["pack"]) for i in machetes] == [("01016", "core")]
+
+
+def test_print_list_names_cards_without_scans(printable):
+    data = printable.get("/games/ahlcg/cards/print-list?f=1&set=dwl").json()
+    assert [i["title"] for i in data["items"]] == ["Zoey Samaras"]
+    assert data["no_image"] == ["Tony Morgan"]
+
+
+def test_print_list_follows_the_other_filters(printable):
+    data = printable.get("/games/ahlcg/cards/print-list?f=1&q=zoey").json()
+    assert [(i["card_id"], i["pack"]) for i in data["items"]] == [("02001", "dwl")]
+    assert data["no_image"] == []

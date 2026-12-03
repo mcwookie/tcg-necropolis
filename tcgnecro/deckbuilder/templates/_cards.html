@@ -4,7 +4,12 @@
 {% if query_error %}<p class="query-error small" role="alert">Query not applied: {{ query_error }}</p>{% endif %}
 <div class="list-head">
   <span class="muted small">{{ total }} card{{ "s" if total != 1 }}</span>
-  {% if not browse %}<a class="small to-deck" href="#deck">Deck ↓</a>{% endif %}
+  {% if not browse %}<a class="small to-deck" href="#deck">Deck ↓</a>
+  {% elif can_print and total %}
+  {# Card viewer: hand every listed card (not just this page) to the proxy printer. #}
+  <a class="btn ghost small print-these" href="/proxies?game={{ deck.game }}&cards={{ query|urlencode }}"
+     title="Add these cards to the proxy printer's list, as many copies as their set has">Print {{ "this card" if total == 1 else "these " ~ total ~ " cards" }}</a>
+  {% endif %}
 </div>
 {% endif %}
 {# Grouped like the deck; each group's cards flow down its columns. #}
