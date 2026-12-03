@@ -206,16 +206,18 @@ def _section(plugin, key: str | None) -> str:
     return key if key and any(s.key == key for s in plugin.sections()) else MAIN
 
 
-def _page_groups(cards, offset, size, group_of, group_counts, plugin) -> list[tuple[str | None, list]]:
+def _page_groups(cards, offset, size, group_of, group_counts, plugin, label=None) -> list[tuple[str | None, list]]:
     """One page of the card list as [(heading, cards)]. A page that carries on
-    the previous page's group continues it without a heading (None)."""
+    the previous page's group continues it without a heading (None). `label`
+    names a group (default: the game's group labels)."""
+    label = label or plugin.config.group_label
     out: list[tuple[str | None, list]] = []
     previous = group_of[cards[offset - 1].id] if 0 < offset <= len(cards) else None
     for card in cards[offset:offset + size]:
         group = group_of[card.id]
         if not out or group != previous:
             heading = None if not out and group == previous else \
-                f"{plugin.config.group_label(group)} ({group_counts[group]})"
+                f"{label(group)} ({group_counts[group]})"
             out.append((heading, []))
             previous = group
         out[-1][1].append(card)

@@ -6,6 +6,9 @@ Build decks and print proxies for out-of-print card games, using your own card s
 - **Decks:** a deck builder with per-game rules, filters and validation for every game
   here, and any deck goes straight to the proxy printer. A query box takes
   arkham.build-style BuildQL (`trait = "spell" & level >= 2`) for finer card searches.
+- **Card viewer:** browse every card in a game, encounter cards included, with the same
+  filters and no deck needed; pick any number of sets to see what's in them and print
+  them as proxies.
 - **Profiles:** each person signs in to their own profile and owns their decks, which
   they can keep private or share read-only with everyone on the server. On a home
   network, people pick their profile; for internet access, Cloudflare Tunnel and Access

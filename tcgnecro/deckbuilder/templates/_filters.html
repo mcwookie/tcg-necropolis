@@ -1,0 +1,164 @@
+{#
+  The filter form beside a card list: the deck builder's, and the card
+  viewer's (`browse`, no deck). Generated from the game's deckbuilder.toml;
+  any change re-fetches the card list. `filtersChanged` (sent when a deck
+  choice changes what's legal) refreshes it too.
+  The viewer passes list_url / reset_url, and set_groups for its Sets filter.
+#}
+{% set cards_url = list_url if list_url is defined else "/decks/" ~ deck.id ~ "/cards" %}
+{% set browsing = browse is defined and browse %}
+<form class="panel filters" id="filters"
+      hx-get="{{ cards_url }}" hx-target="#card-list"
+      hx-trigger="input delay:250ms, change, filtersChanged from:body" hx-sync="this:replace">
+  <input type="hidden" name="f" value="1">
+  {# Narrow screens: the filters fold away under this header (see app.css). #}
+  <div class="filters-head">
+    <b>Filters</b>
+    <button type="button" class="ghost" aria-expanded="false" aria-controls="filters"
+            onclick="const f = this.closest('form'); f.classList.toggle('open'); this.setAttribute('aria-expanded', f.classList.contains('open')); this.textContent = f.classList.contains('open') ? 'Hide' : 'Show'">Show</button>
+  </div>
+  {% if sections %}
+  {# Games whose decks have several parts: + and − in the list change this one. #}
+  <label class="f keep" for="add-to">Add to</label>
+  <select name="section" id="add-to" class="keep">
+    {% for key, label in sections %}<option value="{{ key }}" {{ "selected" if key == section }}>{{ label }}</option>{% endfor %}
+  </select>
+  {% endif %}
+  {% for f in config.filters %}
+    {% set v = values[f.key] %}
+    {% if f.type == "toggle" and browsing and f.key != "owned" %}
+      {# Needs a deck (legal for my investigator...): not in the card viewer. #}
+    {% elif f.type == "toggle" and f.key == "owned" and owned is none %}
+      <label class="check muted" style="margin-top:4px"><input type="checkbox" disabled> {{ f.label }}</label>
+      <div class="small muted" style="margin-left:22px"><a href="/collection/{{ deck.game }}">Set up your collection</a> to use this</div>
+    {% elif f.type == "toggle" %}
+      <label class="check" style="margin-top:4px"><input type="checkbox" name="{{ f.key }}" value="1" {{ "checked" if v }}> {{ f.label }}</label>
+    {% elif f.type == "text" %}
+      <label class="f keep" for="f-{{ f.key }}">{{ f.label }}</label>
+      <input type="search" class="keep" id="f-{{ f.key }}" name="{{ f.key }}" value="{{ v }}" placeholder="{{ f.help or '' }}">
+    {% elif f.type == "multiselect" %}
+      <label class="f">{{ f.label }}</label>
+      <div class="opts">
+        {% for o in f.options %}
+        <label><input type="checkbox" name="{{ f.key }}" value="{{ o.value }}" {{ "checked" if o.value in v }}>
+          {% if o.color %}<span class="swatch" style="background:{{ o.color }}"></span>{% endif %}{{ o.label }}</label>
+        {% endfor %}
+      </div>
+    {% elif f.type == "range" %}
+      <label class="f">{{ f.label }}</label>
+      <div class="range">
+        <input type="number" name="{{ f.key }}_min" value="{{ v[0] if v[0] is not none }}" min="{{ f.min }}" max="{{ f.max }}" aria-label="{{ f.label }} from">
+        <span class="muted">to</span>
+        <input type="number" name="{{ f.key }}_max" value="{{ v[1] if v[1] is not none }}" min="{{ f.min }}" max="{{ f.max }}" aria-label="{{ f.label }} to">
+      </div>
+    {% endif %}
+  {% endfor %}
+  {% if show_choices is defined %}
+  {# Card viewer: deck cards, the rest of the catalog (encounter cards...), or both. #}
+  <label class="f" for="show">Show</label>
+  <select name="show" id="show">
+    {% for key, label in show_choices %}<option value="{{ key }}" {{ "selected" if key == show }}>{{ label }}</option>{% endfor %}
+  </select>
+  {% endif %}
+  {% if set_groups is defined %}
+  {# Card viewer: any number of sets. A cycle's box ticks or clears all its packs. #}
+  <label class="f">Sets</label>
+  <div class="sets">
+    <div class="small muted sets-head"><span class="sets-count">{{ chosen_sets|length or "None" }} chosen</span>
+      <button type="button" class="link small" onclick="viewerSets.clear(this)">Clear</button></div>
+    <div class="sets-box">
+      {% for group, packs in set_groups %}
+        {% set picked = packs|selectattr("id", "in", chosen_sets)|list %}
+        {% if packs|length > 1 %}
+        <details {{ "open" if picked }}>
+          <summary><input type="checkbox" class="set-group" aria-label="All of {{ group }}" onchange="viewerSets.group(this)"
+                          {{ "checked" if picked|length == packs|length }} data-some="{{ 1 if picked and picked|length < packs|length else '' }}">
+            <span>{{ group }}</span></summary>
+          {% for p in packs %}
+          <label class="check set"><input type="checkbox" name="set" value="{{ p.id }}" {{ "checked" if p.id in chosen_sets }}> {{ p.name }}</label>
+          {% endfor %}
+        </details>
+        {% else %}
+          {% for p in packs %}
+          <label class="check set single"><input type="checkbox" name="set" value="{{ p.id }}" {{ "checked" if p.id in chosen_sets }}> {{ p.name }}</label>
+          {% endfor %}
+        {% endif %}
+      {% endfor %}
+    </div>
+  </div>
+  <script>
+    // Sets filter: cycle boxes tick their packs; the count and the cycle boxes'
+    // part-ticked state follow the packs. Runs before htmx sees the change.
+    window.viewerSets = {
+      sync(form) {
+        form.querySelectorAll('.sets details').forEach(d => {
+          const packs = [...d.querySelectorAll('input[name=set]')], on = packs.filter(p => p.checked).length;
+          const box = d.querySelector('.set-group');
+          box.checked = on === packs.length; box.indeterminate = on > 0 && on < packs.length;
+        });
+        const n = form.querySelectorAll('input[name=set]:checked').length;
+        form.querySelector('.sets-count').textContent = (n || 'None') + ' chosen';
+      },
+      group(box) {
+        box.closest('details').querySelectorAll('input[name=set]').forEach(p => p.checked = box.checked);
+        this.sync(box.form);
+      },
+      clear(button) {
+        button.form.querySelectorAll('.sets input[type=checkbox]').forEach(p => p.checked = false);
+        this.sync(button.form);
+        htmx.trigger(button.form, 'change');
+      },
+    };
+    document.querySelectorAll('.sets .set-group[data-some="1"]').forEach(b => b.indeterminate = true);
+    document.getElementById('filters').addEventListener('change', e => {
+      if (e.target.name === 'set') viewerSets.sync(e.currentTarget);
+    });
+  </script>
+  {% endif %}
+  {# BuildQL (deckbuilder/buildql.py): runs after the filters above. #}
+  <label class="f keep" for="f-query">Query</label>
+  <textarea class="keep query" id="f-query" name="query" rows="2" autocomplete="off" spellcheck="false"
+            placeholder='e.g. trait = "spell" & cost <= 2'>{{ query_text }}</textarea>
+  <details class="query-help">
+    <summary class="small">How to write queries</summary>
+    <p class="small">Conditions joined with <code>&amp;</code> (and) and <code>|</code> (or), grouped with
+      <code>( )</code>. Text goes in quotes; unquoted words are field names.</p>
+    <table class="small">
+      <tr><td><code>=</code> <code>!=</code></td><td>contains these words (numbers: equals)</td></tr>
+      <tr><td><code>==</code> <code>!==</code></td><td>exactly (text fields: this exact phrase)</td></tr>
+      <tr><td><code>?</code> <code>!?</code></td><td>any of a list: <code>slot ? ["hand", "arcane"]</code></td></tr>
+      <tr><td><code>&gt; &lt; &gt;= &lt;=</code></td><td>numbers; also <code>+ - * / %</code></td></tr>
+      <tr><td><code>= null</code></td><td>has no value</td></tr>
+      <tr><td><code>/regex/</code></td><td><code>name = /^the/</code></td></tr>
+    </table>
+    {% set names = config.query.field_names() %}
+    <p class="small" style="margin-bottom:4px">Fields:</p>
+    <table class="small">
+      {% for name, desc in config.query.help.items() %}
+      <tr><td><code>{{ name }}</code>{% if names[name] %}<span class="muted"> {{ names[name] | join(", ") }}</span>{% endif %}</td><td>{{ desc }}</td></tr>
+      {% endfor %}
+      {% if not browsing %}<tr><td><code>in_deck</code></td><td>copies in this deck</td></tr>{% endif %}
+      <tr><td><code>owned</code></td><td>in a pack you own</td></tr>
+      <tr><td><code>pack</code></td><td>pack code or name</td></tr>
+    </table>
+    <p class="small muted">Any other field in the card data works by its own name too.</p>
+  </details>
+  {% set sorts = sort_choices if sort_choices is defined else config.sorts|map(attribute="key")|list %}
+  {% if sorts %}
+    <label class="f" for="sort">Sort</label>
+    <select name="sort" id="sort">
+      {% if sort_choices is defined %}
+      {% for key, label in sort_choices %}<option value="{{ key }}" {{ "selected" if key == sort_key }}>{{ label }}</option>{% endfor %}
+      {% else %}
+      {% for s in config.sorts %}<option value="{{ s.key }}" {{ "selected" if s.key == sort_key }}>{{ s.label }}</option>{% endfor %}
+      {% endif %}
+    </select>
+  {% endif %}
+  {% if groupings is defined %}
+    <label class="f" for="group">Group by</label>
+    <select name="group" id="group" onchange="if (this.value === 'set' && this.form.sort) this.form.sort.value = 'number'">
+      {% for key, label in groupings %}<option value="{{ key }}" {{ "selected" if key == grouping }}>{{ label }}</option>{% endfor %}
+    </select>
+  {% endif %}
+  <p><a class="small" href="{{ reset_url if reset_url is defined else '/decks/' ~ deck.id }}">Reset filters</a></p>
+</form>

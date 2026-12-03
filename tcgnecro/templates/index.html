@@ -516,8 +516,28 @@ $('game').addEventListener('change', () => {
 });
 $('preview').addEventListener('click', preview);
 $('download').addEventListener('click', download);
+// Opened from the card viewer's "Print these cards": ?cards= holds the viewer's
+// filters. Its cards are added to this game's list, then the address is tidied
+// so a reload doesn't add them again.
+async function addFromViewer(filters) {
+  const game = $('game').value;
+  history.replaceState(null, '', `/proxies?game=${encodeURIComponent(game)}`);
+  $('status').textContent = 'Adding cards from the card viewer…';
+  try {
+    const res = await fetch(`/games/${encodeURIComponent(game)}/cards/print-list?${filters}`);
+    if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+    const data = await res.json();
+    addToList(data.items);
+    const n = data.items.reduce((t, r) => t + r.qty, 0);
+    $('status').textContent = `Added ${n} card${n === 1 ? '' : 's'} from the card viewer.`;
+    $('problems').innerHTML = data.no_image.length
+      ? 'No image in any collection: ' + data.no_image.map(esc).join(', ') : '';
+  } catch (err) { $('status').textContent = 'Error: ' + err.message; }
+}
+
 renderList();
-if ($('game').value) loadGame();
+const fromViewer = new URLSearchParams(location.search).get('cards');
+if ($('game').value) loadGame().then(() => { if (fromViewer !== null) addFromViewer(fromViewer); });
 </script>
 </body>
 </html>

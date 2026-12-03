@@ -152,6 +152,25 @@ table.decks td.row-actions button { padding: 3px 9px; }
 .ctl .qty.zero { color: var(--muted); font-weight: 400; }
 .more { margin: 12px auto; display: block; }
 
+/* ---- card viewer (a game's cards, no deck): cards | filters, or filters
+   folded above the cards on narrower screens ---- */
+.builder.viewer { grid-template-columns: minmax(0, 1fr) 300px; grid-template-areas: "cards filters"; }
+@media (max-width: 1150px) {
+  .builder.viewer { grid-template-columns: minmax(0, 1fr); grid-template-areas: "filters" "cards"; }
+}
+.viewer-title { font-size: 18px; margin: 0 0 8px; }
+.row.no-ctl { grid-template-columns: minmax(0, 1fr) auto; }
+.sets-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+.sets-box { max-height: 340px; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
+.sets-box details { border-bottom: 1px solid var(--line); padding: 3px 0; }
+.sets-box details:last-child { border-bottom: 0; }
+.sets-box summary { cursor: pointer; display: flex; gap: 6px; align-items: center; font-size: 14px; font-weight: 500; }
+.sets-box summary::-webkit-details-marker { display: none; }
+.sets-box summary::after { content: "▸"; margin-left: auto; color: var(--muted); }
+.sets-box details[open] > summary::after { content: "▾"; }
+.sets-box .set { margin-left: 22px; padding: 2px 0; }
+.sets-box .set.single { margin-left: 0; padding: 3px 0; }
+
 .deck { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }
 .deck .title { font-size: 18px; font-weight: 600; border: 0; background: transparent; padding: 2px 0; }
 .ident-card { display: flex; gap: 10px; align-items: center; margin: 8px 0; border-left: 4px solid var(--c, var(--line)); padding-left: 8px; }
@@ -311,3 +330,4 @@ h2.welcome { margin: 0 0 4px; font-size: 24px; }
 .query-help td:first-child .muted { white-space: normal; }
 .query-help code { font-size: 12px; background: var(--hover); padding: 0 3px; border-radius: 3px; }
 .query-error { color: var(--bad); border: 1px solid var(--bad); border-radius: 6px; padding: 6px 10px; margin: 0 0 8px; overflow-wrap: anywhere; }
+.print-these { padding: 4px 10px; white-space: nowrap; }

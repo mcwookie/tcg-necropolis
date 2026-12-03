@@ -43,8 +43,8 @@ that **game's page**, which shows:
 
 - the game's logo and description, and how many expansions, cards and card scans the
   app has for it, plus how many packs you own;
-- buttons to **Print proxies**, start a **New deck**, and **Manage collection**, each
-  opened on this game;
+- buttons to **Print proxies**, start a **New deck**, open the **Card viewer**, and
+  **Manage collection**, each opened on this game;
 - your five most recently changed decks for the game, with a link to all of them (and
   to decks others have shared with you);
 - a summary of your collection for the game.
@@ -130,6 +130,34 @@ done.
   different: that is a saved, empty collection.
 - New packs added to the catalog (e.g. after `tcgnecro catalog ahlcg --refresh`) start
   unticked.
+
+## Card viewer
+
+**Card viewer** on a game's page lists every card in the game, the same way the deck
+builder's card list does, but without a deck. Click a card name for its details; hover
+for its image.
+
+- It shows the whole catalog, not just cards that can go in a deck: encounter and
+  scenario cards (locations, enemies, acts, villains...) are listed too, grouped by
+  their type after the deck cards. **Show** narrows the list to cards for decks or to
+  the other cards. The checkbox filters (class, type...) describe deck cards, so ticking
+  one hides the other cards.
+
+- The filters are the deck builder's, minus the ones that need a deck (such as "Only
+  cards my investigator can take"). The Query box works too.
+- **Sets** picks any number of expansions. Packs are grouped by cycle; tick a cycle's
+  box to pick all of it, or open it to pick single packs. A repackaged box shows the
+  cards it reprints, as on the Collection page.
+- **Group by: Set** lists the cards under one heading per set, in release order, and
+  switches the sort to **Set number**. A card in more than one chosen set is listed
+  under the first.
+- **Only cards I own** starts switched off here, even once your collection is set up.
+- **Print these cards** (above the list, when the game has scans) adds every card the
+  filters show, not just the first page, to the Proxies page's list and opens it. Each
+  card comes from its first chosen set (or its first set, if none are chosen), with as
+  many copies as that set has. Cards with no scan are named instead. The cards are
+  added to whatever is already in the list.
+- The filters are kept in the address, so a filtered view can be bookmarked or shared.
 
 ## Decks page
 

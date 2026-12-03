@@ -55,6 +55,7 @@ ArkhamDB API ──► data/cache/ahlcg/*.json ──► games/ahlcg load_catalo
 | `deckbuilder/markup.py` | Card text → safe HTML (escape, allow-list, `[icons]`, `[[Traits]]`) |
 | `deckbuilder/store.py` | Deck JSON files: load/save/update/list/delete |
 | `deckbuilder/routes.py` | FastAPI routes under `/decks` |
+| `deckbuilder/viewer.py` | The card viewer, `/games/{game}/cards`: the card list and filters with no deck (below) |
 | `deckbuilder/simulate.py` | Deck simulation, game-agnostic part: settings form, report types, band chart ([SIMULATOR.md](SIMULATOR.md)) |
 | `deckbuilder/templates/` | Jinja templates; `_*.html` are HTMX fragments |
 | `static/app.css`, `static/htmx.min.js` | Styles; htmx 2.0.4 vendored, so no CDN is needed |
@@ -263,6 +264,23 @@ card's own `~back` image, when it has one; generic backs aren't listed), and set
 card's `rotate` and `back_rotate` from the game's `display_rotation`. The identity in
 the deck panel carries `data-sides` (`side_thumbs()` in `templating.py`) so hovering it
 shows both faces.
+
+The card viewer (`deckbuilder/viewer.py`) reuses the same pieces without a deck. Its
+filter form (`_filters.html`, shared with the builder) fetches
+`GET /games/{game}/cards/list?...`, and card names open `GET /games/{game}/cards/{card}`.
+Templates know they are in the viewer by `browse`: card rows have no +/− control, and the
+details leave out deck legality. A blank `Deck` stands in wherever plugin hooks expect
+one. Toggle filters other than `owned` need a deck and are dropped. The viewer adds
+`set=<pack id>` (repeatable; matched through `card_versions`, like ownership),
+`group=set`, and a `number` sort (set number). It also lists catalog cards the
+plugin's `build_card` left out (encounter cards...): `viewer._viewer_pool` adds them as
+plain `DeckCard`s (attrs are the raw data plus `kind`, their type), and
+`viewer.ViewerPlugin` wraps the plugin so those cards get plain display instead of the
+game's hooks, which expect the plugin's own attrs. `show=deck|other` picks one kind.
+On the first visit the checkbox filters start empty rather than at the TOML defaults. Its "Print these cards" link opens
+`/proxies?game=<game>&cards=<the viewer's filters>`; the Proxies page then fetches
+`GET /games/{game}/cards/print-list?<filters>` (rows shaped like the pack picker's) and
+adds them to its list.
 
 Every route loads its deck through `_load(request, deck_id, edit=...)`, which applies
 the ownership rules. A deck you can't see returns 404, and editing one you can only view

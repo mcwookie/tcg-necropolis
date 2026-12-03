@@ -29,6 +29,7 @@ from pydantic import BaseModel, Field
 from tcgnecro import auth, collection_page, db, home, users
 from tcgnecro.deckbuilder import sync
 from tcgnecro.deckbuilder.routes import router as deckbuilder_router
+from tcgnecro.deckbuilder.viewer import router as viewer_router
 from tcgnecro.decklist import (CardRequest, DecklistError, Printing, item_requests, pack_cards, pack_requests,
                                parse_decklist, pick_printings, resolve)
 from tcgnecro.games import card_backs
@@ -69,6 +70,7 @@ app.include_router(auth.router)
 app.include_router(home.router)
 app.include_router(collection_page.router)
 app.include_router(deckbuilder_router)
+app.include_router(viewer_router)
 auth.install(app, https_only=os.environ.get("TCGNECRO_SECURE_COOKIES") == "1")
 
 
