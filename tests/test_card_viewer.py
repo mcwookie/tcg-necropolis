@@ -36,25 +36,25 @@ def test_viewer_lists_cards_without_a_deck(client):
 
 def test_deck_only_toggles_are_ignored_even_if_sent(client):
     # "legal" with no deck would hide everything an investigator can't take.
-    html = client.get("/games/ahlcg/cards/list?f=1&legal=1").text
+    html = client.get("/games/ahlcg/cards/list?f=1&copies=one&legal=1").text
     assert "Shrivelling" in names(html)
 
 
 def test_sets_filter_takes_any_number_of_sets(client):
-    dwl = names(client.get("/games/ahlcg/cards/list?f=1&set=dwl").text)
+    dwl = names(client.get("/games/ahlcg/cards/list?f=1&copies=one&set=dwl").text)
     assert sorted(dwl) == ["Tony Morgan", "Zoey Samaras"]
     # A repackaged box shows the cards it reprints, as on the Collection page.
-    assert sorted(names(client.get("/games/ahlcg/cards/list?f=1&set=dwlp").text)) == sorted(dwl)
+    assert sorted(names(client.get("/games/ahlcg/cards/list?f=1&copies=one&set=dwlp").text)) == sorted(dwl)
     # Revised Core's Machete is shown as the original card.
-    assert names(client.get("/games/ahlcg/cards/list?f=1&set=rcore").text) == ["Machete"]
-    both = names(client.get("/games/ahlcg/cards/list?f=1&set=rcore&set=dwl").text)
+    assert names(client.get("/games/ahlcg/cards/list?f=1&copies=one&set=rcore").text) == ["Machete"]
+    both = names(client.get("/games/ahlcg/cards/list?f=1&copies=one&set=rcore&set=dwl").text)
     assert sorted(both) == ["Machete", "Tony Morgan", "Zoey Samaras"]
     # Unknown sets are ignored rather than emptying the list.
-    assert "Shrivelling" in names(client.get("/games/ahlcg/cards/list?f=1&set=bogus").text)
+    assert "Shrivelling" in names(client.get("/games/ahlcg/cards/list?f=1&copies=one&set=bogus").text)
 
 
 def test_chosen_sets_stay_ticked_and_in_the_address(client):
-    r = client.get("/games/ahlcg/cards/list?f=1&set=dwl&set=core")
+    r = client.get("/games/ahlcg/cards/list?f=1&copies=one&set=dwl&set=core")
     assert r.headers["HX-Push-Url"].startswith("/games/ahlcg/cards?")
     assert "set=dwl" in r.headers["HX-Push-Url"] and "set=core" in r.headers["HX-Push-Url"]
     page = client.get("/games/ahlcg/cards?f=1&set=dwl").text
@@ -64,7 +64,7 @@ def test_chosen_sets_stay_ticked_and_in_the_address(client):
 
 
 def test_group_by_set_uses_catalog_order_and_set_numbers(client):
-    html = client.get("/games/ahlcg/cards/list?f=1&group=set&set=core&set=dwl").text
+    html = client.get("/games/ahlcg/cards/list?f=1&copies=one&group=set&set=core&set=dwl").text
     assert [h.rsplit(" (", 1)[0] for h in headings(html)] == ["Core Set", "The Dunwich Legacy"]
     listed = names(html)
     # Core Set first, by set number (Roland 1, his .38 6, Machete 16, Shrivelling 20).
@@ -78,12 +78,12 @@ def test_owned_toggle_starts_off_but_still_works(client):
     assert 'name="owned" value="1" >' in page or 'name="owned" value="1" ' in page
     assert 'name="owned" value="1" checked' not in page
     assert "Machete" in names(page)
-    owned = names(client.get("/games/ahlcg/cards/list?f=1&owned=1").text)
+    owned = names(client.get("/games/ahlcg/cards/list?f=1&copies=one&owned=1").text)
     assert sorted(owned) == ["Tony Morgan", "Zoey Samaras"]
 
 
 def test_query_box_works_without_a_deck(client):
-    html = client.get('/games/ahlcg/cards/list?f=1&query=name%20%3D%20%22machete%22').text
+    html = client.get('/games/ahlcg/cards/list?f=1&copies=one&query=name%20%3D%20%22machete%22').text
     assert set(names(html)) == {"Machete", "Machete (2)"}
 
 
@@ -126,11 +126,11 @@ def printable(client, tmp_path):
 
 
 def test_print_link_only_when_the_game_has_scans(client):
-    assert "print-these" not in client.get("/games/ahlcg/cards/list?f=1").text
+    assert "print-these" not in client.get("/games/ahlcg/cards/list?f=1&copies=one").text
 
 
 def test_print_link_carries_the_filters(printable):
-    html = printable.get("/games/ahlcg/cards/list?f=1&set=dwl&q=zoey").text
+    html = printable.get("/games/ahlcg/cards/list?f=1&copies=one&set=dwl&q=zoey").text
     link = re.search(r'class="btn ghost small print-these" href="([^"]+)"', html).group(1)
     assert link.startswith("/proxies?game=ahlcg&cards=") and "set%3Ddwl" in link and "q%3Dzoey" in link
     assert "Print this card" in html
@@ -163,10 +163,10 @@ def test_print_list_follows_the_other_filters(printable):
 def test_viewer_shows_encounter_cards_too(client):
     html = client.get("/games/ahlcg/cards").text            # first visit: no type defaults
     assert "Scenario Enemy" in names(html) and "Roland Banks" in names(html)
-    assert "Enemy (1)" in headings(html)                     # grouped under its own type
-    other = names(client.get("/games/ahlcg/cards/list?f=1&show=other").text)
+    assert "Enemy (2)" in headings(html)                     # grouped under its own type
+    other = names(client.get("/games/ahlcg/cards/list?f=1&copies=one&show=other").text)
     assert other == ["Scenario Enemy"]
-    deck = names(client.get("/games/ahlcg/cards/list?f=1&show=deck").text)
+    deck = names(client.get("/games/ahlcg/cards/list?f=1&copies=one&show=deck").text)
     assert "Scenario Enemy" not in deck and "Machete" in deck
 
 

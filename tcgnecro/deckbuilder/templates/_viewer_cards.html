@@ -1,0 +1,60 @@
+{# The card viewer's list (deckbuilder/viewer.py), one page at a time: one
+   entry per copy of a card, as a list (one per line, so it reads top to
+   bottom) or as thumbnails. "Show more" replaces itself with the next page. #}
+{% macro set_info(e) -%}
+  {%- if e.pack %}<span title="{{ pack_names.get(e.pack, e.pack) }}, card {{ e.position }}">{{ pack_names.get(e.pack, e.pack) }} #{{ e.position }}</span>{% endif -%}
+  {%- if e.encounter %}<span title="Encounter set">{{ e.encounter[1] }}{% if e.enc_position is not none %} {{ e.enc_position }}/{{ e.encounter_total }}{% endif %}</span>
+  {%- elif e.copies > 1 %}<span>copy {{ e.copy }} of {{ e.copies }}</span>{% endif -%}
+{%- endmacro %}
+{% macro hover(card) -%}
+  {%- set sides = side_thumbs(card, pool) %}
+  {%- set related = plugin.related_cards(card, pool) %}
+  {%- if sides %} data-sides='{{ sides|tojson }}'
+  {%- elif related %} data-thumbs='{{ thumb_list([card] + related, pool)|tojson }}'
+  {%- elif pool.images.get(card.id) %} data-thumb="{{ thumb_url(pool.images[card.id], card.rotate) }}"{% if card.landscape %} data-landscape{% endif %}{% endif -%}
+{%- endmacro %}
+{% if offset == 0 %}
+{% if query_error %}<p class="query-error small" role="alert">Query not applied: {{ query_error }}</p>{% endif %}
+<div class="list-head">
+  <span class="muted small">{{ total }} card{{ "s" if total != 1 }}</span>
+  {% if can_print and total %}
+  {# Hand every listed card (not just this page) to the proxy printer. #}
+  <a class="btn ghost small print-these" href="/proxies?game={{ deck.game }}&cards={{ query|urlencode }}"
+     title="Add these cards to the proxy printer's list, as many copies as their set has">Print {{ "this card" if total == 1 else "these cards" }}</a>
+  {% endif %}
+</div>
+{% endif %}
+{% for heading, group in page_groups %}
+  {% if heading %}<h3 class="list-group">{{ heading }}</h3>{% endif %}
+  {% if layout == "thumbs" %}
+  <div class="thumb-grid">
+    {% for e in group %}{% set card = e.card %}
+    <figure class="tile {{ 'landscape' if card.landscape }}" hx-get="{{ detail_base }}{{ card.id }}" hx-target="#detail-body"{{ hover(card) }}>
+      {% if pool.images.get(card.id) %}<img loading="lazy" src="{{ thumb_url(pool.images[card.id], card.rotate) }}" alt="{{ card.name }}">
+      {% else %}<div class="noimg muted small">{{ card.name }}<br>No image</div>{% endif %}
+      <figcaption><b>{{ card.name }}</b><span class="muted">{{ set_info(e) }}</span></figcaption>
+    </figure>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="viewer-rows">
+    {% for e in group %}{% set card = e.card %}
+    <div class="row vrow" style="--c: {{ plugin.row_color(card) or 'var(--line)' }}">
+      <div style="min-width:0">
+        <div class="name" hx-get="{{ detail_base }}{{ card.id }}" hx-target="#detail-body"{{ hover(card) }}>{{ card.name }}
+          {%- if owned is not none and card.id not in owned %}<span class="not-owned" title="Not in your collection">not owned</span>{% endif %}</div>
+        {% set sub = plugin.subtitle(card) %}{% if sub %}<div class="sub">{{ sub }}</div>{% endif %}
+      </div>
+      <div class="set-info small muted">{{ set_info(e) }}</div>
+      <div class="badges">{% for text, title in plugin.badges(card) %}<span title="{{ title }}">{{ text }}</span>{% endfor %}</div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+{% else %}
+  <p class="muted">No cards match these filters.</p>
+{% endfor %}
+{% if next_offset is not none %}
+<button class="ghost more" hx-get="{{ list_url }}?offset={{ next_offset }}&{{ query }}"
+        hx-target="this" hx-swap="outerHTML">Show more ({{ total - next_offset }} left)</button>
+{% endif %}

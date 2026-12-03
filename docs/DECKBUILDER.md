@@ -277,7 +277,13 @@ plugin's `build_card` left out (encounter cards...): `viewer._viewer_pool` adds 
 plain `DeckCard`s (attrs are the raw data plus `kind`, their type), and
 `viewer.ViewerPlugin` wraps the plugin so those cards get plain display instead of the
 game's hooks, which expect the plugin's own attrs. `show=deck|other` picks one kind.
-On the first visit the checkbox filters start empty rather than at the TOML defaults. Its "Print these cards" link opens
+On the first visit the checkbox filters start empty rather than at the TOML defaults.
+The list is made of `viewer.Entry` rows, one per copy (the card's `quantity`) unless
+`copies=one`, each with the printing shown and its encounter set position
+(`encounter_code`/`encounter_position` in Arkham data, `card_set_code`/`set_position` in
+Marvel's). The viewer renders them with its own fragment, `_viewer_cards.html`
+(`view=list|thumbs`), 240 to a page. The viewer pool carries `backs` like the deck
+builder's, so double-sided cards show both faces. Its "Print these cards" link opens
 `/proxies?game=<game>&cards=<the viewer's filters>`; the Proxies page then fetches
 `GET /games/{game}/cards/print-list?<filters>` (rows shaped like the pack picker's) and
 adds them to its list.

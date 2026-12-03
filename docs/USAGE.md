@@ -134,8 +134,17 @@ done.
 ## Card viewer
 
 **Card viewer** on a game's page lists every card in the game, the same way the deck
-builder's card list does, but without a deck. Click a card name for its details; hover
-for its image.
+builder's card list does, but without a deck. Click a card for its details; hover for
+its image. A double-sided card (a location, an act, an investigator) shows both faces
+on hover and in its details, when your collection has a scan of the back.
+
+- Each line shows the card's set and number in it (`Core Set #16`) and, for cards in an
+  encounter set (Arkham) or card set (Marvel Champions), its place in that set
+  (`The Gathering 3/16`).
+- Every copy is listed: a set with three copies of Ghoul Minion shows three lines,
+  numbered on through the encounter set. **One line per card** hides the extra copies.
+- **Show as** switches between the list (one card per line, top to bottom) and
+  thumbnails of the card images.
 
 - It shows the whole catalog, not just cards that can go in a deck: encounter and
   scenario cards (locations, enemies, acts, villains...) are listed too, grouped by
@@ -148,9 +157,12 @@ for its image.
 - **Sets** picks any number of expansions. Packs are grouped by cycle; tick a cycle's
   box to pick all of it, or open it to pick single packs. A repackaged box shows the
   cards it reprints, as on the Collection page.
-- **Group by: Set** lists the cards under one heading per set, in release order, and
-  switches the sort to **Set number**. A card in more than one chosen set is listed
-  under the first.
+- The sort starts on **Set, then number**: release order, then the card's number in its
+  set.
+- **Group by: Set** lists the cards under one heading per set, in release order. A card
+  in more than one chosen set is listed under the first. **Group by: Encounter set**
+  gives one heading per encounter set (in the order they're printed), with its cards in
+  encounter set order; cards in no encounter set come last.
 - **Only cards I own** starts switched off here, even once your collection is set up.
 - **Print these cards** (above the list, when the game has scans) adds every card the
   filters show, not just the first page, to the Proxies page's list and opens it. Each
