@@ -53,6 +53,13 @@
       </div>
     {% endif %}
   {% endfor %}
+  {% if show_choices is defined %}
+  {# Card viewer: deck cards, the rest of the catalog (encounter cards...), or both. #}
+  <label class="f" for="show">Show</label>
+  <select name="show" id="show">
+    {% for key, label in show_choices %}<option value="{{ key }}" {{ "selected" if key == show }}>{{ label }}</option>{% endfor %}
+  </select>
+  {% endif %}
   {% if set_groups is defined %}
   {# Card viewer: any number of sets. A cycle's box ticks or clears all its packs. #}
   <label class="f">Sets</label>

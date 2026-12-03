@@ -156,3 +156,30 @@ def test_print_list_follows_the_other_filters(printable):
     data = printable.get("/games/ahlcg/cards/print-list?f=1&q=zoey").json()
     assert [(i["card_id"], i["pack"]) for i in data["items"]] == [("02001", "dwl")]
     assert data["no_image"] == []
+
+
+# ----- cards outside the deck builder ---------------------------------------------
+
+def test_viewer_shows_encounter_cards_too(client):
+    html = client.get("/games/ahlcg/cards").text            # first visit: no type defaults
+    assert "Scenario Enemy" in names(html) and "Roland Banks" in names(html)
+    assert "Enemy (1)" in headings(html)                     # grouped under its own type
+    other = names(client.get("/games/ahlcg/cards/list?f=1&show=other").text)
+    assert other == ["Scenario Enemy"]
+    deck = names(client.get("/games/ahlcg/cards/list?f=1&show=deck").text)
+    assert "Scenario Enemy" not in deck and "Machete" in deck
+
+
+def test_encounter_cards_have_a_plain_detail(client):
+    html = client.get("/games/ahlcg/cards/01060").text
+    assert "Scenario Enemy" in html and "Enemy" in html and "01060" in html
+
+
+def test_encounter_cards_print_with_the_pack(printable, tmp_path):
+    Image.new("RGB", (630, 880), "gray").save(tmp_path / "collections" / "ahlcg" / "scans" / "01060@core.png")
+    from tcgnecro import db
+    conn = db.connect()
+    collections.reindex(conn, warn=lambda _: None)
+    conn.close()
+    data = printable.get("/games/ahlcg/cards/print-list?f=1&set=core&show=other").json()
+    assert [(i["card_id"], i["pack"], i["qty"]) for i in data["items"]] == [("01060", "core", 2)]

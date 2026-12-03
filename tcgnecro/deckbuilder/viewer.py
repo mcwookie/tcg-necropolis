@@ -17,8 +17,17 @@ What's different:
 - "Group by set" (`group=set`): one heading per pack, in catalog order, cards
   in their set number order. A card in several of the chosen packs is listed
   under the first.
+- Every card in the catalog, not just the deck builder's pool: encounter and
+  scenario cards (locations, enemies, villains...), bonded cards and the like,
+  so a pack can be browsed and printed whole. The plugin's build_card leaves
+  those out, so they get plain DeckCards here (`_extra_cards`), grouped by
+  their own type and shown without the game's colors and badges
+  (ViewerPlugin). `show=deck` / `show=other` narrows to one kind or the other.
 """
 
+import threading
+
+import json
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, HTTPException, Request
@@ -27,13 +36,102 @@ from fastapi.responses import HTMLResponse
 from tcgnecro import db, ownership
 from tcgnecro.decklist import CardRequest, pack_cards, pick_printings
 from tcgnecro.deckbuilder import filters
-from tcgnecro.deckbuilder.model import Deck, DeckCard
+from tcgnecro.deckbuilder.model import Deck, DeckCard, Pool
 from tcgnecro.deckbuilder.routes import _game, _owned, _page_groups, _run_query
+from tcgnecro.games import display_rotation
 from tcgnecro.templating import templates
 
 router = APIRouter(prefix="/games/{game_id}/cards")
 
 GROUPINGS = [("type", "Card type"), ("set", "Set")]
+SHOW = [("all", "All cards"), ("deck", "Cards for decks"), ("other", "Other cards (encounter, scenario…)")]
+TYPE_KEYS = ("type_code", "card_type", "type", "kind")   # where catalogs keep a card's type
+EXTRA = "_viewer_extra"   # attrs flag on cards the deck builder's pool leaves out
+
+_cache: dict[str, tuple[Pool, Pool]] = {}   # game -> (deck builder pool, viewer pool)
+_lock = threading.Lock()
+
+
+def _viewer_pool(conn, game_id: str, plugin, pool: Pool) -> Pool:
+    """The deck builder's pool plus every other catalog card (except reprint
+    codes and other aliases, which the pool already shows as their card).
+    Rebuilt whenever the deck builder's pool is."""
+    with _lock:
+        cached = _cache.get(game_id)
+        if cached and cached[0] is pool:
+            return cached[1]
+    extras: dict[str, DeckCard] = {}
+    for r in conn.execute("SELECT id, title, attrs FROM cards WHERE game_id = ?", (game_id,)):
+        if r["id"] in pool.cards or pool.resolve(r["id"]) != r["id"]:
+            continue
+        raw = json.loads(r["attrs"]) if r["attrs"] else {}
+        kind = next((str(raw[k]) for k in TYPE_KEYS if raw.get(k)), "other").lower().replace(" ", "_")
+        name = raw.get("name") or r["title"]
+        if raw.get("subname") and raw.get("subname") != name:
+            name = f"{name}: {raw['subname']}"
+        attrs = {**raw, "name": name, "traits": raw.get("traits") or "", "text": raw.get("text") or "",
+                 "kind": kind, EXTRA: True}
+        card = DeckCard(r["id"], r["title"], name, attrs, raw)
+        card.rotate = display_rotation(game_id, raw, "front")
+        extras[card.id] = card
+    images = dict(pool.images)
+    for r in conn.execute(
+        "SELECT card_id, file_path FROM images WHERE game_id = ? AND side = 'front' ORDER BY has_bleed DESC",
+        (game_id,),
+    ):
+        if r["card_id"] in extras:
+            images[r["card_id"]] = str(db.image_path(r["file_path"]))
+    built = Pool({**pool.cards, **extras}, aliases=pool.aliases, images=images)
+    with _lock:
+        _cache[game_id] = (pool, built)
+    return built
+
+
+def is_extra(card: DeckCard) -> bool:
+    return bool(card.get(EXTRA))
+
+
+class ViewerPlugin:
+    """The game's plugin, except for cards it never built (`is_extra`): those
+    get plain display, since the plugin's hooks expect the attrs its own
+    build_card fills in."""
+
+    def __init__(self, plugin):
+        self._plugin = plugin
+
+    def __getattr__(self, name):
+        return getattr(self._plugin, name)
+
+    def group_of(self, card):
+        return card.get("kind") if is_extra(card) else self._plugin.group_of(card)
+
+    def row_color(self, card):
+        return None if is_extra(card) else self._plugin.row_color(card)
+
+    def subtitle(self, card):
+        if is_extra(card):
+            return " · ".join(x for x in [card.get("kind", "").replace("_", " ").title(), card.get("traits")] if x)
+        return self._plugin.subtitle(card)
+
+    def badges(self, card):
+        return [] if is_extra(card) else self._plugin.badges(card)
+
+    def related_cards(self, card, pool):
+        return [] if is_extra(card) else self._plugin.related_cards(card, pool)
+
+    def detail_fields(self, card):
+        if not is_extra(card):
+            return self._plugin.detail_fields(card)
+        raw = card.raw
+        pack = raw.get("pack_name") or raw.get("pack_code") or raw.get("pack") or ""
+        fields = [
+            ("Type", card.get("kind", "").replace("_", " ").title()),
+            ("Traits", raw.get("traits") or ""),
+            ("Encounter set", raw.get("encounter_name") or raw.get("card_set_name") or ""),
+            ("Pack", f"{pack} #{raw['position']}" if pack and raw.get("position") is not None else str(pack)),
+            ("Code", card.id),
+        ]
+        return [(k, v) for k, v in fields if v]
 NUMBER_SORT = ("number", "Set number")   # added to the game's sorts here
 
 
@@ -60,17 +158,23 @@ def _versions(conn, game_id: str, pool) -> dict[str, list[tuple[str, int, str]]]
 def _rows(request: Request, game_id: str, offset: int = 0) -> dict:
     """Context for the card list fragment (the viewer's version of
     routes._card_rows)."""
-    plugin, pool = _game(game_id)
+    plugin, base = _game(game_id)
+    view = ViewerPlugin(plugin)
     deck = _blank_deck(game_id)
     params = request.query_params
-    owned = _owned(request, game_id, pool)
+    owned = _owned(request, game_id, base)
     values = filters.parse(plugin.config, params)
+    if not params.getlist("f"):
+        # First visit: the deck builder's checkbox defaults (Arkham's "asset,
+        # event, skill") would hide most of the catalog; the viewer starts on all of it.
+        values.update({f.key: [] for f in plugin.config.filters if f.type == "multiselect"})
     for f in plugin.config.filters:   # toggles other than "owned" need a deck
         if f.type == "toggle" and f.key != "owned":
             values[f.key] = False
 
     conn = db.connect()
     try:
+        pool = _viewer_pool(conn, game_id, plugin, base)
         pack_groups, pack_names = _packs(conn, game_id)
         versions = _versions(conn, game_id, pool)
     finally:
@@ -79,7 +183,10 @@ def _rows(request: Request, game_id: str, offset: int = 0) -> dict:
     chosen = [p for p in dict.fromkeys(params.getlist("set")) if p in pack_names]
     grouping = params.get("group") if params.get("group") in dict(GROUPINGS) else GROUPINGS[0][0]
 
+    show = params.get("show") if params.get("show") in dict(SHOW) else SHOW[0][0]
     cards = filters.apply(plugin, values, deck, pool, owned)
+    if show != "all":
+        cards = [c for c in cards if is_extra(c) == (show == "other")]
     if chosen:
         wanted = set(chosen)
         cards = [c for c in cards if any(p in wanted for p, _, _ in versions.get(c.id, ()))]
@@ -108,8 +215,10 @@ def _rows(request: Request, game_id: str, offset: int = 0) -> dict:
         rank = lambda g: pack_order.get(g, len(pack_order))
         label = lambda g: pack_names.get(g, "No set")
     else:
-        group_of = {c.id: plugin.group_of(c) for c in cards}
-        rank, label = plugin.config.group_order, plugin.config.group_label
+        group_of = {c.id: view.group_of(c) for c in cards}
+        known = {g.value for g in plugin.config.groups}
+        rank = plugin.config.group_order
+        label = lambda g: plugin.config.group_label(g) if g in known else g.replace("_", " ").title()
     cards.sort(key=lambda c: (rank(group_of[c.id]), group_of[c.id]))
     group_counts: dict[str, int] = {}
     for c in cards:
@@ -117,6 +226,7 @@ def _rows(request: Request, game_id: str, offset: int = 0) -> dict:
 
     size = plugin.config.page_size or max(len(cards), 1)
     qs = (filters.query_string(plugin.config, values) + [("set", p) for p in chosen]
+          + ([("show", show)] if show != SHOW[0][0] else [])
           + ([("query", query_text)] if query_text else [])
           + ([("sort", sort_key)] if params.get("sort") else [])
           + ([("group", grouping)] if grouping != GROUPINGS[0][0] else []))
@@ -124,7 +234,7 @@ def _rows(request: Request, game_id: str, offset: int = 0) -> dict:
     return {
         "browse": True,
         "deck": deck,
-        "plugin": plugin,
+        "plugin": view,
         "pool": pool,
         "cards": cards[offset:offset + size],
         "page_groups": _page_groups(cards, offset, size, group_of, group_counts, plugin, label),
@@ -140,6 +250,8 @@ def _rows(request: Request, game_id: str, offset: int = 0) -> dict:
         "sort_key": sort_key,
         "sort_choices": [(s.key, s.label) for s in plugin.config.sorts] + [NUMBER_SORT],
         "groupings": GROUPINGS,
+        "show_choices": SHOW,
+        "show": show,
         "grouping": grouping,
         "set_groups": pack_groups,
         "chosen_sets": chosen,
@@ -205,7 +317,13 @@ def print_list(request: Request, game_id: str):
 
 @router.get("/{card_id}", response_class=HTMLResponse)
 def card_detail(request: Request, game_id: str, card_id: str):
-    plugin, pool = _game(game_id)
+    plugin, base = _game(game_id)
+    conn = db.connect()
+    try:
+        pool = _viewer_pool(conn, game_id, plugin, base)
+    finally:
+        conn.close()
+    plugin = ViewerPlugin(plugin)
     card = pool.get(card_id)
     if card is None:
         raise HTTPException(404, "No such card")

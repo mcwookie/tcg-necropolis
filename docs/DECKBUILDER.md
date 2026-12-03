@@ -266,7 +266,12 @@ Templates know they are in the viewer by `browse`: card rows have no +/− contr
 details leave out deck legality. A blank `Deck` stands in wherever plugin hooks expect
 one. Toggle filters other than `owned` need a deck and are dropped. The viewer adds
 `set=<pack id>` (repeatable; matched through `card_versions`, like ownership),
-`group=set`, and a `number` sort (set number). Its "Print these cards" link opens
+`group=set`, and a `number` sort (set number). It also lists catalog cards the
+plugin's `build_card` left out (encounter cards...): `viewer._viewer_pool` adds them as
+plain `DeckCard`s (attrs are the raw data plus `kind`, their type), and
+`viewer.ViewerPlugin` wraps the plugin so those cards get plain display instead of the
+game's hooks, which expect the plugin's own attrs. `show=deck|other` picks one kind.
+On the first visit the checkbox filters start empty rather than at the TOML defaults. Its "Print these cards" link opens
 `/proxies?game=<game>&cards=<the viewer's filters>`; the Proxies page then fetches
 `GET /games/{game}/cards/print-list?<filters>` (rows shaped like the pack picker's) and
 adds them to its list.

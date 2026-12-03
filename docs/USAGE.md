@@ -137,6 +137,12 @@ done.
 builder's card list does, but without a deck. Click a card name for its details; hover
 for its image.
 
+- It shows the whole catalog, not just cards that can go in a deck: encounter and
+  scenario cards (locations, enemies, acts, villains...) are listed too, grouped by
+  their type after the deck cards. **Show** narrows the list to cards for decks or to
+  the other cards. The checkbox filters (class, type...) describe deck cards, so ticking
+  one hides the other cards.
+
 - The filters are the deck builder's, minus the ones that need a deck (such as "Only
   cards my investigator can take"). The Query box works too.
 - **Sets** picks any number of expansions. Packs are grouped by cycle; tick a cycle's
