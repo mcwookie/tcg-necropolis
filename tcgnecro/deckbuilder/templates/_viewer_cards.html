@@ -6,7 +6,7 @@
    "Show more" replaces itself with the next page. #}
 {% from "_macros.html" import row_badges %}
 {% macro set_info(e) -%}
-  {%- if e.pack %}<span title="{{ pack_names.get(e.pack, e.pack) }}, card {{ e.position }}">{{ plugin.icon(e.pack_icon, pack_names.get(e.pack, e.pack)) }} {{ pack_names.get(e.pack, e.pack) }} #{{ e.position }}</span>{% endif -%}
+  {%- if e.pack %}{% set pname = e.pack_label or pack_names.get(e.pack, e.pack) %}<span title="{{ pname }}, card {{ e.position }}">{{ plugin.icon(e.pack_icon, pack_names.get(e.pack, e.pack)) }} {{ pname }} #{{ e.position }}</span>{% endif -%}
   {%- if e.encounter %}<span title="{{ e.encounter[1] }} (encounter set){% if e.enc_position is not none %}, card {{ e.enc_position }} of {{ e.encounter_total }}{% endif %}">{{ plugin.icon(e.encounter_icon, e.encounter[1]) }} {{ e.encounter[1] }}{% if e.enc_position is not none %} {{ e.enc_position }}/{{ e.encounter_total }}{% endif %}</span>
   {%- elif e.copies > 1 %}<span>copy {{ e.copy }} of {{ e.copies }}</span>{% endif -%}
 {%- endmacro %}

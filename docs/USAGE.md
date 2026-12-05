@@ -141,6 +141,8 @@ on hover and in its details, when your collection has a scan of the back.
 - Under each card's name: its set and number in it (`Core Set #16`) and, for cards in an
   encounter set (Arkham) or card set (Marvel Champions), its place in that set
   (`The Gathering 3/16`). The card's details show the same, for the copy you clicked.
+  A pack named like its encounter set (Arkham's mythos packs) gets its campaign in front:
+  `The Forgotten Age: The Boundary Beyond #187 The Boundary Beyond 27/36`.
 - Every copy is listed: a set with three copies of Ghoul Minion shows three lines,
   numbered on through the encounter set. **One line per card** hides the extra copies.
 - **Show as** switches between the list and thumbnails of the card images. The list

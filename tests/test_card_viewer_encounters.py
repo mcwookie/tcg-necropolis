@@ -153,3 +153,41 @@ def test_card_text_and_rows_use_svg_icons(client):
     html = client.get("/games/ahlcg/cards/list?f=1&q=machete&copies=one").text
     assert "icons/ahlcg/guardian.svg" in html and "icons/ahlcg/hand.svg" in html
     assert client.get("/games/ahlcg/cards/01160").text.count("icons/ahlcg/the_gathering.svg") == 1
+
+
+def test_pack_sharing_its_encounter_sets_name_gets_the_campaign_in_front():
+    from tcgnecro.deckbuilder.viewer import pack_label
+    assert pack_label("The Boundary Beyond", "The Forgotten Age", "The Boundary Beyond") == \
+        "The Forgotten Age: The Boundary Beyond"
+    assert pack_label("The Forgotten Age", "The Forgotten Age", "Pnakotic Brotherhood") == "The Forgotten Age"
+    assert pack_label("Core Set", "Core Set", "Core Set") == "Core Set"      # nothing to add
+    assert pack_label("Core Set", "Core Set", None) == "Core Set"
+
+
+def test_mythos_pack_line_and_popup_name_the_campaign(tmp_path, monkeypatch):
+    monkeypatch.setenv("TCGNECRO_DATA", str(tmp_path))
+    users._cache = None
+    registry._pools.clear()
+    catalog = Catalog("ahlcg", "Arkham", packs=[
+        Pack("tfa", "The Forgotten Age", "2017", group="The Forgotten Age", group_order=4),
+        Pack("tbb", "The Boundary Beyond", "2017", group="The Forgotten Age", group_order=4)])
+    for c in [enc("04095", "Brotherhood Cultist", "enemy", 1, pack_code="tfa",
+                  encounter_code="pnakotic_brotherhood", encounter_name="Pnakotic Brotherhood"),
+              enc("04187", "Serpent of Tenochtitlan", "enemy", 27, pack_code="tbb",
+                  encounter_code="the_boundary_beyond", encounter_name="The Boundary Beyond")]:
+        catalog.cards.append(Card(c["code"], c["name"], "player", c))
+        catalog.versions.append(CardVersion(c["code"], c["pack_code"], c["position"]))
+    conn = db.connect()
+    db.store_catalog(conn, catalog)
+    conn.close()
+    from tcgnecro.web import app
+    c = TestClient(app)
+    c.post("/login/setup", data={"name": "Brian"})
+    try:
+        html = c.get("/games/ahlcg/cards/list?f=1&show=other").text
+        assert "The Forgotten Age: The Boundary Beyond #187" in html
+        assert "The Forgotten Age #95" in html and "The Forgotten Age: The Forgotten Age" not in html
+        assert "The Forgotten Age: The Boundary Beyond" in c.get("/games/ahlcg/cards/04187").text
+    finally:
+        registry._pools.clear()
+        users._cache = None
