@@ -66,6 +66,9 @@ previews use a scratch copy**: copy `index.db`, `users.json`, `decks/`; symlink
 - **Images:** landscape cards are stored sideways; `display_rotation` turns them
   upright on screen only (PDFs use scans as stored). `web._open` leaves scans that
   are already landscape alone.
+- **Package data:** the Docker image installs the package, so new kinds of
+  served files (static, templates) need a glob in pyproject's package-data;
+  `tests/test_packaging.py` checks this.
 - **Static URLs** go through `static_url()` (content fingerprint), so CSS/JS
   changes reach users through browser and Cloudflare caches.
 - **Templates:** pass `crumb_game` to show the "/ Game" breadcrumb. In JS inside

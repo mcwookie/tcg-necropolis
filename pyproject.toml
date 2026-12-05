@@ -38,6 +38,8 @@ include = ["tcgnecro*"]
 tcgnecro = [
     "templates/*.html",
     "static/*",
+    "static/icons/*/*.svg",   # game icons (tcgnecro/icons.py)
+    "static/logos/*",
     "deckbuilder/templates/*.html",
     "games/*/*.json",
     "games/*/*.toml",
