@@ -282,7 +282,7 @@ The list is made of `viewer.Entry` rows, one per copy (the card's `quantity`) un
 `copies=one`, each with the printing shown and its encounter set position
 (`encounter_code`/`encounter_position` in Arkham data, `card_set_code`/`set_position` in
 Marvel's). The viewer renders them with its own fragment, `_viewer_cards.html`
-(`view=list|thumbs`), 240 to a page. The viewer pool carries `backs` like the deck
+(`view=list|thumbs`), about 240 to a page; pages end only between groups (`viewer._paginate`), and each group is a `<details>` block that CSS columns never split. The viewer pool carries `backs` like the deck
 builder's, so double-sided cards show both faces. Its "Print these cards" link opens
 `/proxies?game=<game>&cards=<the viewer's filters>`; the Proxies page then fetches
 `GET /games/{game}/cards/print-list?<filters>` (rows shaped like the pack picker's) and
@@ -547,3 +547,19 @@ covers:
 - a full create/edit/export/delete run through the web routes
 
 Run everything with `.venv/bin/python -m pytest`.
+
+## Game icons (`tcgnecro/icons.py`)
+
+SVG icons live in `static/icons/<game>/<name>.svg` (Arkham's come from the
+ArkhamDivider icon set). `icons.icon(game, name, title, css)` draws one as a CSS
+mask (`.gi`), so it takes the surrounding text color, or a class color such as
+`.gi.faction.guardian`; a missing file draws nothing. Card text tokens use the icon
+named after the token, or `svg` in `[icons]` (`fast` uses `free`), falling back to the
+text label. Plugins add row icons with `row_icons(card)` and use `self.icon()` in
+`detail_fields`. Arkham's mapping of cycles, packs and encounter sets to icons is in
+`games/ahlcg/icons.py`: the encounter code, then the set's name, then `ENCOUNTER_ICONS`
+overrides and a close-spelling match; `CYCLE_ICONS`, `PACK_ICONS` and `PACK_NAME_ICONS` for
+campaigns, starter decks and standalone scenarios. An icon name ending in `~inv` is drawn
+reversed (light on a dark disc): "Return to" boxes use their original campaign's icon that way.
+The card viewer calls a game module's `encounter_icon(code, name)` and
+`pack_icon(pack, cycle)` when it has them. `tcgnecro icons` lists what is unmatched.

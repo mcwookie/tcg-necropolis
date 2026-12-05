@@ -196,6 +196,34 @@ def cmd_decks_sync(args):
         print(f"{deck.id}  {result.deck.name[:40]:40}  {result.message}")
 
 
+def cmd_icons(args):
+    """Encounter sets and packs the game's icon set has no icon for."""
+    import json
+    from tcgnecro.games import get_game
+    module = get_game(args.game)
+    find_pack = getattr(module, "pack_icon", None)
+    find_enc = getattr(module, "encounter_icon", None)
+    if not (find_pack or find_enc):
+        print(f"{args.game} has no icon set")
+        return
+    conn = db.connect()
+    missing_packs = [f"  {r['id']}: {r['name']} ({r['group_name'] or 'no cycle'})"
+                     for r in conn.execute("SELECT id, name, group_name, group_order FROM packs WHERE game_id = ? "
+                                           "ORDER BY group_order, sort_key", (args.game,))
+                     if find_pack and not find_pack(r["id"], r["group_order"], r["name"])]
+    sets = {}
+    for r in conn.execute("SELECT attrs FROM cards WHERE game_id = ? AND attrs IS NOT NULL", (args.game,)):
+        raw = json.loads(r["attrs"])
+        code = raw.get("encounter_code") or raw.get("card_set_code")
+        if code:
+            sets.setdefault(code, raw.get("encounter_name") or raw.get("card_set_name") or code)
+    conn.close()
+    missing_sets = [f"  {code}: {name}" for code, name in sorted(sets.items(), key=lambda kv: kv[1])
+                    if find_enc and not find_enc(code, name)]
+    print(f"Packs without an icon ({len(missing_packs)}):", *missing_packs, sep="\n")
+    print(f"Encounter sets without an icon ({len(missing_sets)} of {len(sets)}):", *missing_sets, sep="\n")
+
+
 def cmd_serve(args):
     import logging
     import uvicorn
@@ -236,6 +264,9 @@ def main(argv=None):
     p.set_defaults(func=cmd_import_fmc)
 
     sub.add_parser("reindex", help="rescan collection folders").set_defaults(func=cmd_reindex)
+    p = sub.add_parser("icons", help="list packs and encounter sets with no icon (Arkham)")
+    p.add_argument("game", nargs="?", default="ahlcg")
+    p.set_defaults(func=cmd_icons)
     sub.add_parser("list", help="list collections").set_defaults(func=cmd_list)
 
     p = sub.add_parser("remove", help="delete a collection folder")

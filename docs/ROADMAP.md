@@ -48,7 +48,6 @@ Deck sync with ArkhamDB is done (one-way, following upgrades; see USAGE.md). Sti
 | Card list virtualization | M | "Show more" pages of 100 are fine for ~1,500 cards; a bigger game might want infinite scroll |
 | Live updates across tabs | M | Edits are safe across tabs, but a second tab only shows them after reload. Server-sent events would fix it |
 | Undo | S | Keep the last N `slots` states in deck meta |
-| Icon font / SVG icons | S | Icons are text badges today, so the repo carries no third-party font. Undrawn tokens are scenario-only (seals, runes, day/night). Swapping to SVGs means a new `IconConfig` field and a template change |
 
 ## Deck simulator (Arkham)
 

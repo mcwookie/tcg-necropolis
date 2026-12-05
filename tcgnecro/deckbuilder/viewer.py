@@ -33,13 +33,14 @@ from urllib.parse import urlencode
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse
+from markupsafe import Markup
 
 from tcgnecro import db, ownership
 from tcgnecro.decklist import CardRequest, pack_cards, pick_printings
 from tcgnecro.deckbuilder import filters
 from tcgnecro.deckbuilder.model import Deck, DeckCard, Pool
-from tcgnecro.deckbuilder.routes import _game, _owned, _page_groups, _run_query
-from tcgnecro.games import display_rotation
+from tcgnecro.deckbuilder.routes import _game, _owned, _run_query
+from tcgnecro.games import display_rotation, get_game
 from tcgnecro.templating import templates
 
 router = APIRouter(prefix="/games/{game_id}/cards")
@@ -133,6 +134,35 @@ def _encounter_totals(game_id: str, pool: Pool) -> dict[str, int]:
 
 
 @dataclass
+class Group:
+    """A heading of the viewer's list and its entries."""
+
+    key: str
+    label: str
+    icon: str | None
+    entries: list
+
+    @property
+    def count(self) -> int:
+        return len(self.entries)
+
+
+def _paginate(groups: list[Group], offset: int, size: int) -> tuple[list[Group], int | None]:
+    """The groups of one page, and where the next page starts (None at the
+    end). Pages hold whole groups, so a group is never split between pages
+    (a page may run over `size` to finish one). `offset` counts entries."""
+    page, seen, taken = [], 0, 0
+    for group in groups:
+        if seen >= offset:
+            if taken >= size:
+                return page, seen
+            page.append(group)
+            taken += group.count
+        seen += group.count
+    return page, None
+
+
+@dataclass
 class Entry:
     """One line (or thumbnail) of the viewer: a card, or one copy of it."""
 
@@ -143,6 +173,8 @@ class Entry:
     position: int | None         # ...and its number in that pack
     encounter: tuple | None      # encounter(card)
     encounter_total: int | None
+    pack_icon: str | None = None       # icon names (tcgnecro/icons.py), if the game has them
+    encounter_icon: str | None = None
 
     @property
     def id(self) -> str:
@@ -187,15 +219,33 @@ class ViewerPlugin:
         if not is_extra(card):
             return self._plugin.detail_fields(card)
         raw = card.raw
-        pack = raw.get("pack_name") or raw.get("pack_code") or raw.get("pack") or ""
+        per = self._plugin.icon("per_investigator", "per investigator")
+
+        def num(key, per_key=None):
+            value = raw.get(key)
+            if value is None:
+                return ""
+            value = "X" if value == -2 else str(value)   # ArkhamDB writes X as -2
+            return value + (per if per_key and raw.get(per_key) else "")
+
         fields = [
             ("Type", card.get("kind", "").replace("_", " ").title()),
             ("Traits", raw.get("traits") or ""),
-            ("Encounter set", raw.get("encounter_name") or raw.get("card_set_name") or ""),
-            ("Pack", f"{pack} #{raw['position']}" if pack and raw.get("position") is not None else str(pack)),
+            # Scenario card numbers (Arkham's field names), where the card has them.
+            ("Fight / Health / Evade", Markup(" / ").join(x for x in (num("enemy_fight"), num("health", "health_per_investigator"),
+                                                              num("enemy_evade")) if x)
+             if raw.get("enemy_fight") is not None or raw.get("enemy_evade") is not None else ""),
+            ("Damage / Horror", f"{raw['enemy_damage']} / {raw.get('enemy_horror', 0)}"
+             if raw.get("enemy_damage") is not None else ""),
+            ("Shroud", num("shroud")),
+            ("Clues", num("clues") + (per if raw.get("clues") and not raw.get("clues_fixed") else "")),
+            ("Doom", num("doom")),
+            ("Victory", num("victory")),
             ("Code", card.id),
         ]
         return [(k, v) for k, v in fields if v]
+
+
 NUMBER_SORT = ("number", "Set, then number")   # added to the game's sorts here (and the default)
 
 
@@ -244,6 +294,10 @@ def _rows(request: Request, game_id: str, offset: int = 0) -> dict:
     finally:
         conn.close()
     pack_order = {pid: i for i, pid in enumerate(pack_names)}
+    pack_cycle = {p["id"]: p["group_order"] for _, packs in pack_groups for p in packs}
+    module = get_game(game_id)
+    find_pack_icon = getattr(module, "pack_icon", None) or (lambda pack, cycle, name=None: None)
+    find_enc_icon = getattr(module, "encounter_icon", None) or (lambda code, name: None)
     chosen = [p for p in dict.fromkeys(params.getlist("set")) if p in pack_names]
     grouping = params.get("group") if params.get("group") in dict(GROUPINGS) else GROUPINGS[0][0]
     enc_totals = _encounter_totals(game_id, pool)
@@ -281,13 +335,16 @@ def _rows(request: Request, game_id: str, offset: int = 0) -> dict:
         _, position, pack, _ = first_printing(card)
         enc = encounter(card)
         n = quantity(card) if every_copy else 1
+        icons = (find_pack_icon(pack, pack_cycle.get(pack), pack_names.get(pack)) if pack else None,
+                 find_enc_icon(enc[0], enc[1]) if enc else None)
         entries += [Entry(card, k, n, pack, position if pack else None, enc,
-                          enc_totals.get(enc[0]) if enc else None) for k in range(1, n + 1)]
+                          enc_totals.get(enc[0]) if enc else None, *icons) for k in range(1, n + 1)]
 
     if grouping == "set":
         group_of = {c.id: first_printing(c)[2] for c in cards}
         rank = lambda g: pack_order.get(g, len(pack_order))
         label = lambda g: pack_names.get(g, "No set")
+        group_icon = lambda g: find_pack_icon(g, pack_cycle.get(g), pack_names.get(g)) if g else None
     elif grouping == "encounter":
         group_of = {c.id: (encounter(c) or ("",))[0] for c in cards}
         first_seen: dict[str, tuple] = {}
@@ -297,11 +354,13 @@ def _rows(request: Request, game_id: str, offset: int = 0) -> dict:
         rank = lambda g: (g == "", first_seen.get(g, ()))
         names = {g: enc[1] for c in cards if (enc := encounter(c)) for g in [enc[0]]}
         label = lambda g: names.get(g) or ("No encounter set" if game_has_encounters else "No set")
+        group_icon = lambda g: find_enc_icon(g, names.get(g)) if g else None
     else:
         group_of = {c.id: view.group_of(c) for c in cards}
         known = {g.value for g in plugin.config.groups}
         rank = plugin.config.group_order
         label = lambda g: plugin.config.group_label(g) if g in known else g.replace("_", " ").title()
+        group_icon = lambda g: None
     game_has_encounters = bool(enc_totals)
 
     def within(e: "Entry"):
@@ -310,11 +369,13 @@ def _rows(request: Request, game_id: str, offset: int = 0) -> dict:
             return e.enc_position
         return 0
     entries.sort(key=lambda e: (rank(group_of[e.id]), group_of[e.id], within(e)))
-    group_counts: dict[str, int] = {}
+    groups: list[Group] = []
     for e in entries:
-        group_counts[group_of[e.id]] = group_counts.get(group_of[e.id], 0) + 1
-
-    size = PAGE_SIZE
+        key = group_of[e.id]
+        if not groups or groups[-1].key != key:
+            groups.append(Group(key, label(key), group_icon(key), []))
+        groups[-1].entries.append(e)
+    page, next_offset = _paginate(groups, offset, PAGE_SIZE)
     layout = params.get("view") if params.get("view") in dict(VIEWS) else VIEWS[0][0]
     qs = (filters.query_string(plugin.config, values) + [("set", p) for p in chosen]
           + ([("show", show)] if show != SHOW[0][0] else [])
@@ -329,10 +390,11 @@ def _rows(request: Request, game_id: str, offset: int = 0) -> dict:
         "deck": deck,
         "plugin": view,
         "pool": pool,
-        "page_groups": _page_groups(entries, offset, size, group_of, group_counts, plugin, label),
+        "page_groups": page,
         "total": len(entries),
         "offset": offset,
-        "next_offset": offset + size if offset + size < len(entries) else None,
+        "next_offset": next_offset,
+        "game_id": game_id,
         "query": urlencode(qs),
         "values": values,
         "query_text": query_text,
@@ -412,17 +474,37 @@ def print_list(request: Request, game_id: str):
 
 
 @router.get("/{card_id}", response_class=HTMLResponse)
-def card_detail(request: Request, game_id: str, card_id: str):
+def card_detail(request: Request, game_id: str, card_id: str, copy: int = 1):
+    """The card's details. ?copy= is which copy was clicked, for its place in
+    its encounter set (copies run on: 2/7, 3/7, 4/7)."""
     plugin, base = _game(game_id)
     conn = db.connect()
     try:
         pool = _viewer_pool(conn, game_id, plugin, base)
+        pack_groups, pack_names = _packs(conn, game_id)
+        versions = _versions(conn, game_id, pool)
     finally:
         conn.close()
-    plugin = ViewerPlugin(plugin)
+    view = ViewerPlugin(plugin)
     card = pool.get(card_id)
     if card is None:
         raise HTTPException(404, "No such card")
+    module = get_game(game_id)
+    find_pack_icon = getattr(module, "pack_icon", None) or (lambda pack, cycle, name=None: None)
+    find_enc_icon = getattr(module, "encounter_icon", None) or (lambda code, name: None)
+    order = {pid: i for i, pid in enumerate(pack_names)}
+    cycle = {p["id"]: p["group_order"] for _, packs in pack_groups for p in packs}
+    printings = sorted((order[p], pos, p) for p, pos, _ in versions.get(card.id, ()) if p in order)
+    # Where the card is: its set and number (the first printing; reprints too),
+    # and its place in its encounter set.
+    places = [("Set", pack_names[p], f"#{pos}", find_pack_icon(p, cycle.get(p), pack_names[p]))
+              for i, (_, pos, p) in enumerate(printings) if i < 3]
+    if enc := encounter(card):
+        total = _encounter_totals(game_id, pool).get(enc[0])
+        copies = quantity(card)
+        n = None if enc[2] is None else enc[2] + max(0, min(copy, copies) - 1)
+        places.append(("Encounter set", enc[1], f"{n}/{total}" if n is not None else "", find_enc_icon(enc[0], enc[1])))
     return templates.TemplateResponse(request, "_detail.html", {
-        "deck": _blank_deck(game_id), "card": card, "plugin": plugin, "pool": pool, "browse": True,
+        "deck": _blank_deck(game_id), "card": card, "plugin": view, "pool": pool, "browse": True,
+        "places": places, "game_id": game_id,
     })

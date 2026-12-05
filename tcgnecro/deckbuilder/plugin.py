@@ -161,7 +161,17 @@ class DeckbuilderPlugin:
         return out
 
     def render_text(self, text: str | None) -> Markup:
-        return markup.render(text or "", self.config.icons)
+        return markup.render(text or "", self.config.icons, self.game_id)
+
+    def row_icons(self, card: DeckCard) -> list[tuple[str, str, str]]:
+        """(icon name, title, extra CSS class) drawn on the card's row before
+        its badges: class, slot, skill icons (tcgnecro/icons.py). Default: none."""
+        return []
+
+    def icon(self, name: str | None, title: str | None = None, css: str = "") -> Markup:
+        """One of the game's icons as HTML, or "" when it has none by that name."""
+        from tcgnecro import icons
+        return icons.icon(self.game_id, name, title, css)
 
     def detail_fields(self, card: DeckCard) -> list[tuple[str, str]]:
         """(label, value) pairs for the card detail view."""

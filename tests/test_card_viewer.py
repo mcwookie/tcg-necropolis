@@ -13,7 +13,8 @@ def names(html: str) -> list[str]:
 
 
 def headings(html: str) -> list[str]:
-    return re.findall(r'<h3 class="list-group">([^<]+)</h3>', html)
+    return [f"{name} ({n})" for name, n in re.findall(
+        r'<summary class="list-group">(?:<span[^>]*></span>)?\s*([^<]+?)\s*<span class="muted">\((\d+)\)</span>', html)]
 
 
 def test_game_page_links_to_the_card_viewer(client):

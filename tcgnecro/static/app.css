@@ -332,15 +332,19 @@ h2.welcome { margin: 0 0 4px; font-size: 24px; }
 .query-error { color: var(--bad); border: 1px solid var(--bad); border-radius: 6px; padding: 6px 10px; margin: 0 0 8px; overflow-wrap: anywhere; }
 .print-these { padding: 4px 10px; white-space: nowrap; }
 
-/* Card viewer list: one card per line (reads top to bottom), with its set and
-   encounter set position; thumbnails: a grid of card images. */
-.viewer-rows .vrow { grid-template-columns: minmax(0, 1fr) auto auto; }
-.vrow .set-info { display: flex; flex-direction: column; align-items: flex-end; text-align: right; gap: 1px; }
-@media (max-width: 600px) {
-  .viewer-rows .vrow { grid-template-columns: minmax(0, 1fr) auto; }
-  .vrow .set-info { grid-column: 1 / -1; grid-row: 2; flex-direction: row; flex-wrap: wrap; gap: 2px 10px;
-                    align-items: baseline; text-align: left; margin-top: -2px; }
-}
+/* Card viewer list: each group is a block that folds away; in the list view
+   the blocks flow down columns and are never split, so cards read top to
+   bottom. Each row: name, then its set and encounter set position beneath. */
+.vgroups.list { columns: 340px; column-gap: 22px; }
+.vgroup { break-inside: avoid; margin-bottom: 10px; }
+.vgroup > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px; }
+.vgroup > summary::-webkit-details-marker { display: none; }
+.vgroup > summary::before { content: "▾"; color: var(--muted); width: 1em; }
+.vgroup:not([open]) > summary::before { content: "▸"; }
+#card-list .vgroup > .list-group { margin: 10px 0 4px; }
+.vrow { grid-template-columns: minmax(0, 1fr) auto; padding: 4px 8px; }
+.vrow .set-info { display: flex; flex-wrap: wrap; gap: 0 10px; font-size: 12px; }
+.thumb-grid .set-info span { display: block; }
 .thumb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
 .thumb-grid .tile { margin: 0; cursor: pointer; min-width: 0; }
 .thumb-grid .tile.landscape { grid-column: span 2; }
@@ -350,5 +354,19 @@ h2.welcome { margin: 0 0 4px; font-size: 24px; }
 .thumb-grid .tile.landscape .noimg { aspect-ratio: 88 / 63; }
 .thumb-grid figcaption { font-size: 12px; margin-top: 4px; display: flex; flex-direction: column; }
 .thumb-grid figcaption b { font-weight: 500; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.thumb-grid figcaption .muted span { display: block; }
 @media (max-width: 600px) { .thumb-grid { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; } }
+
+/* Game icons (tcgnecro/icons.py): an SVG used as a mask, so it takes the text
+   color, or its class color. */
+.gi { display: inline-block; width: 1.05em; height: 1.05em; vertical-align: -0.15em; background: currentColor;
+      -webkit-mask: var(--gi) center / contain no-repeat; mask: var(--gi) center / contain no-repeat; }
+.gi.faction.guardian { color: #2b80c5; } .gi.faction.seeker { color: #e0802a; } .gi.faction.rogue { color: #1f8a3a; }
+.gi.faction.mystic { color: #6a4fd1; } .gi.faction.survivor { color: #cc3038; } .gi.faction.neutral { color: var(--muted); }
+.gi.gi-text { width: 1.15em; height: 1.15em; vertical-align: -0.2em; }
+.row-icons { display: inline-flex; gap: 2px; align-items: center; font-size: 14px; }
+.row-icons .skill, .row-icons .slot { color: var(--muted); }
+.list-group .gi, .set-info .gi, .detail dd .gi { color: var(--muted); }
+/* A reversed icon ("Return to" boxes): the icon in the panel color on a disc. */
+.gi-inv { display: inline-flex; align-items: center; justify-content: center; width: 1.35em; height: 1.35em;
+          border-radius: 50%; background: var(--text); vertical-align: -0.3em; }
+.gi-inv .gi, .list-group .gi-inv .gi, .set-info .gi-inv .gi, .detail dd .gi-inv .gi { color: var(--panel); width: .9em; height: .9em; }

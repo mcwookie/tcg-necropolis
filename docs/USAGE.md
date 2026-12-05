@@ -138,13 +138,21 @@ builder's card list does, but without a deck. Click a card for its details; hove
 its image. A double-sided card (a location, an act, an investigator) shows both faces
 on hover and in its details, when your collection has a scan of the back.
 
-- Each line shows the card's set and number in it (`Core Set #16`) and, for cards in an
+- Under each card's name: its set and number in it (`Core Set #16`) and, for cards in an
   encounter set (Arkham) or card set (Marvel Champions), its place in that set
-  (`The Gathering 3/16`).
+  (`The Gathering 3/16`). The card's details show the same, for the copy you clicked.
 - Every copy is listed: a set with three copies of Ghoul Minion shows three lines,
   numbered on through the encounter set. **One line per card** hides the extra copies.
-- **Show as** switches between the list (one card per line, top to bottom) and
-  thumbnails of the card images.
+- **Show as** switches between the list and thumbnails of the card images. The list
+  runs down as many columns as fit, so cards read top to bottom (#2 under #1), and a
+  group (an encounter set, a set) is never split between columns: a column runs
+  longer instead.
+- Click a group's heading to fold it away; **Fold all** and **Unfold all** do every
+  group at once.
+- Arkham shows the game's own icons: encounter set and campaign icons on headings and
+  set details, class, slot and skill icons on player cards, and symbols such as
+  action, fast and per investigator in card text (the deck builder uses them too).
+  `tcgnecro icons` lists the packs and encounter sets that have no icon yet.
 
 - It shows the whole catalog, not just cards that can go in a deck: encounter and
   scenario cards (locations, enemies, acts, villains...) are listed too, grouped by
@@ -337,6 +345,7 @@ tcgnecro import FILE [--name NAME] [--game GAME]   # unzip a collection archive 
 tcgnecro import-fmc FILE --prefix P [--cycle N] [--images COLLECTION [--workers N]] [--dry-run]
                                          # Arkham fan content from arkham.build as custom cards (docs/CUSTOM_CARDS.md)
 tcgnecro reindex                         # rescan collection folders after adding/fixing images
+tcgnecro icons [GAME]                    # packs and encounter sets with no icon (Arkham)
 tcgnecro list                            # collections and image counts
 tcgnecro remove NAME [--game GAME]       # delete a collection folder (--game if two games share the name)
 tcgnecro pdf --game G (--deck FILE | --pack PACK) [-o out.pdf] [--page letter|a4]
