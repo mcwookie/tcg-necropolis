@@ -175,6 +175,7 @@ class Entry:
     encounter_total: int | None
     pack_icon: str | None = None       # icon names (tcgnecro/icons.py), if the game has them
     encounter_icon: str | None = None
+    pack_label: str = ""               # pack_label(): the pack's name, maybe with its campaign
 
     @property
     def id(self) -> str:
@@ -254,6 +255,15 @@ def _blank_deck(game_id: str) -> Deck:
     return Deck(id="", game=game_id, name="")
 
 
+def pack_label(name: str, group: str | None, encounter_name: str | None) -> str:
+    """A pack's name as shown beside a card. A pack that shares its name with
+    the card's encounter set (Arkham's mythos packs: The Boundary Beyond) gets
+    its campaign's name in front, so the line doesn't read as a mistake."""
+    if encounter_name and group and name.casefold() == encounter_name.casefold() and group != name:
+        return f"{group}: {name}"
+    return name
+
+
 def _packs(conn, game_id: str) -> tuple[list[tuple[str, list]], dict[str, str]]:
     """([(group name, packs)], {pack id: name}), in catalog order."""
     groups = ownership.pack_groups(conn, game_id)
@@ -295,6 +305,7 @@ def _rows(request: Request, game_id: str, offset: int = 0) -> dict:
         conn.close()
     pack_order = {pid: i for i, pid in enumerate(pack_names)}
     pack_cycle = {p["id"]: p["group_order"] for _, packs in pack_groups for p in packs}
+    pack_group = {p["id"]: group for group, packs in pack_groups for p in packs}
     module = get_game(game_id)
     find_pack_icon = getattr(module, "pack_icon", None) or (lambda pack, cycle, name=None: None)
     find_enc_icon = getattr(module, "encounter_icon", None) or (lambda code, name: None)
@@ -337,8 +348,9 @@ def _rows(request: Request, game_id: str, offset: int = 0) -> dict:
         n = quantity(card) if every_copy else 1
         icons = (find_pack_icon(pack, pack_cycle.get(pack), pack_names.get(pack)) if pack else None,
                  find_enc_icon(enc[0], enc[1]) if enc else None)
+        label = pack_label(pack_names.get(pack, pack), pack_group.get(pack), enc[1] if enc else None) if pack else ""
         entries += [Entry(card, k, n, pack, position if pack else None, enc,
-                          enc_totals.get(enc[0]) if enc else None, *icons) for k in range(1, n + 1)]
+                          enc_totals.get(enc[0]) if enc else None, *icons, label) for k in range(1, n + 1)]
 
     if grouping == "set":
         group_of = {c.id: first_printing(c)[2] for c in cards}
@@ -494,12 +506,14 @@ def card_detail(request: Request, game_id: str, card_id: str, copy: int = 1):
     find_enc_icon = getattr(module, "encounter_icon", None) or (lambda code, name: None)
     order = {pid: i for i, pid in enumerate(pack_names)}
     cycle = {p["id"]: p["group_order"] for _, packs in pack_groups for p in packs}
+    group = {p["id"]: g for g, packs in pack_groups for p in packs}
+    enc = encounter(card)
     printings = sorted((order[p], pos, p) for p, pos, _ in versions.get(card.id, ()) if p in order)
     # Where the card is: its set and number (the first printing; reprints too),
     # and its place in its encounter set.
-    places = [("Set", pack_names[p], f"#{pos}", find_pack_icon(p, cycle.get(p), pack_names[p]))
+    places = [("Set", pack_label(pack_names[p], group.get(p), enc[1] if enc else None), f"#{pos}", find_pack_icon(p, cycle.get(p), pack_names[p]))
               for i, (_, pos, p) in enumerate(printings) if i < 3]
-    if enc := encounter(card):
+    if enc:
         total = _encounter_totals(game_id, pool).get(enc[0])
         copies = quantity(card)
         n = None if enc[2] is None else enc[2] + max(0, min(copy, copies) - 1)
