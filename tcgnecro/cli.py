@@ -210,7 +210,7 @@ def cmd_icons(args):
     missing_packs = [f"  {r['id']}: {r['name']} ({r['group_name'] or 'no cycle'})"
                      for r in conn.execute("SELECT id, name, group_name, group_order FROM packs WHERE game_id = ? "
                                            "ORDER BY group_order, sort_key", (args.game,))
-                     if find_pack and not find_pack(r["id"], r["group_order"])]
+                     if find_pack and not find_pack(r["id"], r["group_order"], r["name"])]
     sets = {}
     for r in conn.execute("SELECT attrs FROM cards WHERE game_id = ? AND attrs IS NOT NULL", (args.game,)):
         raw = json.loads(r["attrs"])

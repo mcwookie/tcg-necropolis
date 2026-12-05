@@ -366,3 +366,7 @@ h2.welcome { margin: 0 0 4px; font-size: 24px; }
 .row-icons { display: inline-flex; gap: 2px; align-items: center; font-size: 14px; }
 .row-icons .skill, .row-icons .slot { color: var(--muted); }
 .list-group .gi, .set-info .gi, .detail dd .gi { color: var(--muted); }
+/* A reversed icon ("Return to" boxes): the icon in the panel color on a disc. */
+.gi-inv { display: inline-flex; align-items: center; justify-content: center; width: 1.35em; height: 1.35em;
+          border-radius: 50%; background: var(--text); vertical-align: -0.3em; }
+.gi-inv .gi, .list-group .gi-inv .gi, .set-info .gi-inv .gi, .detail dd .gi-inv .gi { color: var(--panel); width: .9em; height: .9em; }

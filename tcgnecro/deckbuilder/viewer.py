@@ -296,7 +296,7 @@ def _rows(request: Request, game_id: str, offset: int = 0) -> dict:
     pack_order = {pid: i for i, pid in enumerate(pack_names)}
     pack_cycle = {p["id"]: p["group_order"] for _, packs in pack_groups for p in packs}
     module = get_game(game_id)
-    find_pack_icon = getattr(module, "pack_icon", None) or (lambda pack, cycle: None)
+    find_pack_icon = getattr(module, "pack_icon", None) or (lambda pack, cycle, name=None: None)
     find_enc_icon = getattr(module, "encounter_icon", None) or (lambda code, name: None)
     chosen = [p for p in dict.fromkeys(params.getlist("set")) if p in pack_names]
     grouping = params.get("group") if params.get("group") in dict(GROUPINGS) else GROUPINGS[0][0]
@@ -335,7 +335,7 @@ def _rows(request: Request, game_id: str, offset: int = 0) -> dict:
         _, position, pack, _ = first_printing(card)
         enc = encounter(card)
         n = quantity(card) if every_copy else 1
-        icons = (find_pack_icon(pack, pack_cycle.get(pack)) if pack else None,
+        icons = (find_pack_icon(pack, pack_cycle.get(pack), pack_names.get(pack)) if pack else None,
                  find_enc_icon(enc[0], enc[1]) if enc else None)
         entries += [Entry(card, k, n, pack, position if pack else None, enc,
                           enc_totals.get(enc[0]) if enc else None, *icons) for k in range(1, n + 1)]
@@ -344,7 +344,7 @@ def _rows(request: Request, game_id: str, offset: int = 0) -> dict:
         group_of = {c.id: first_printing(c)[2] for c in cards}
         rank = lambda g: pack_order.get(g, len(pack_order))
         label = lambda g: pack_names.get(g, "No set")
-        group_icon = lambda g: find_pack_icon(g, pack_cycle.get(g)) if g else None
+        group_icon = lambda g: find_pack_icon(g, pack_cycle.get(g), pack_names.get(g)) if g else None
     elif grouping == "encounter":
         group_of = {c.id: (encounter(c) or ("",))[0] for c in cards}
         first_seen: dict[str, tuple] = {}
@@ -490,14 +490,14 @@ def card_detail(request: Request, game_id: str, card_id: str, copy: int = 1):
     if card is None:
         raise HTTPException(404, "No such card")
     module = get_game(game_id)
-    find_pack_icon = getattr(module, "pack_icon", None) or (lambda pack, cycle: None)
+    find_pack_icon = getattr(module, "pack_icon", None) or (lambda pack, cycle, name=None: None)
     find_enc_icon = getattr(module, "encounter_icon", None) or (lambda code, name: None)
     order = {pid: i for i, pid in enumerate(pack_names)}
     cycle = {p["id"]: p["group_order"] for _, packs in pack_groups for p in packs}
     printings = sorted((order[p], pos, p) for p, pos, _ in versions.get(card.id, ()) if p in order)
     # Where the card is: its set and number (the first printing; reprints too),
     # and its place in its encounter set.
-    places = [("Set", pack_names[p], f"#{pos}", find_pack_icon(p, cycle.get(p)))
+    places = [("Set", pack_names[p], f"#{pos}", find_pack_icon(p, cycle.get(p), pack_names[p]))
               for i, (_, pos, p) in enumerate(printings) if i < 3]
     if enc := encounter(card):
         total = _encounter_totals(game_id, pool).get(enc[0])

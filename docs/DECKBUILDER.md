@@ -558,6 +558,8 @@ named after the token, or `svg` in `[icons]` (`fast` uses `free`), falling back 
 text label. Plugins add row icons with `row_icons(card)` and use `self.icon()` in
 `detail_fields`. Arkham's mapping of cycles, packs and encounter sets to icons is in
 `games/ahlcg/icons.py`: the encounter code, then the set's name, then `ENCOUNTER_ICONS`
-overrides and a close-spelling match; `CYCLE_ICONS` and `PACK_ICONS` for campaigns.
+overrides and a close-spelling match; `CYCLE_ICONS`, `PACK_ICONS` and `PACK_NAME_ICONS` for
+campaigns, starter decks and standalone scenarios. An icon name ending in `~inv` is drawn
+reversed (light on a dark disc): "Return to" boxes use their original campaign's icon that way.
 The card viewer calls a game module's `encounter_icon(code, name)` and
 `pack_icon(pack, cycle)` when it has them. `tcgnecro icons` lists what is unmatched.

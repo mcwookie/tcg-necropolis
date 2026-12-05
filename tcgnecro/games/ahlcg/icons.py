@@ -23,7 +23,7 @@ CYCLE_ICONS = {
     5: "the_circle_undone",
     6: "dream",                 # The Dream-Eaters
     7: "tic",                   # The Innsmouth Conspiracy
-    8: "eoe",                   # Edge of the Earth
+    8: "eoe_campaign",          # Edge of the Earth
     9: "tskc",                  # The Scarlet Keys
     10: "fhvc",                 # The Feast of Hemlock Vale
     11: "tdcc",                 # The Drowned City
@@ -32,12 +32,25 @@ CYCLE_ICONS = {
     90: "parallel",
 }
 
-# Packs whose icon differs from their cycle's (by ArkhamDB pack code).
+# Packs whose icon differs from their cycle's (by ArkhamDB pack code). A
+# name ending in "~inv" is drawn with its colors reversed: the "Return to"
+# boxes use their original campaign's icon that way.
 PACK_ICONS = {
     "rcore": "core",
-    "rtnotz": "rtnotz", "rtdwl": "return_to_the_dunwich_legacy", "rtptc": "return_to_the_path_to_carcosa",
-    "rttfa": "return_to_the_forgotten_age", "rttcu": "rttcu",
+    "rtnotz": "core~inv", "rtdwl": "set~inv", "rtptc": "carcosa~inv",
+    "rttfa": "the_forgotten_age~inv", "rttcu": "the_circle_undone~inv",
     "fhvp": "fhvp", "tdcp": "tdcp",
+    # Investigator starter decks
+    "nat": "nate", "har": "harvey", "win": "winifred", "jac": "jacqueline", "ste": "stella",
+    # Standalone scenarios
+    "cotr": "curse_of_the_rougarou", "coh": "carnevale", "lol": "in_the_labyrinths_of_lunacy",
+    "guardians": "guardians", "hotel": "murder_at_the_excelsior_hotel", "blob": "the_blob_that_ate_everything",
+    "wog": "war_of_the_outer_gods", "mtt": "machinations_through_time", "fof": "fortune_and_folly",
+}
+
+# Pack names (slugged) -> icon, for packs found by name rather than code.
+PACK_NAME_ICONS = {
+    "brethren_of_ash": "core_2026",
 }
 
 # Encounter code -> icon, where neither the code nor the name finds it.
@@ -71,10 +84,21 @@ def encounter_icon(code: str | None, name: str | None = None) -> str | None:
     return None
 
 
-def pack_icon(pack_id: str | None, cycle: int | None) -> str | None:
+def pack_icon(pack_id: str | None, cycle: int | None, name: str | None = None) -> str | None:
+    """The icon for a pack: its own, one found by its name, else its campaign's.
+    A "Return to" box (cycle 50) with no entry takes its original campaign's
+    icon reversed, found from its name ("Return to the Path to Carcosa")."""
     have = icons.names(GAME_ID)
-    for c in (PACK_ICONS.get(pack_id or ""), pack_id, CYCLE_ICONS.get(cycle) if cycle is not None else None):
-        if c and c in have:
+    slug = icons.slug(name or "")
+    candidates = [PACK_ICONS.get(pack_id or ""), PACK_NAME_ICONS.get(slug), pack_id if len(pack_id or "") > 2 else None]
+    if cycle == 50 and slug.startswith("return_to_"):
+        original = slug.removeprefix("return_to_")
+        candidates += [f"{c}~inv" for c in (original, original.removeprefix("the_")) if c]
+    if name:
+        candidates += [slug, slug.removeprefix("the_")]
+    candidates.append(CYCLE_ICONS.get(cycle) if cycle is not None else None)
+    for c in candidates:
+        if c and c.removesuffix("~inv") in have:
             return c
     return None
 

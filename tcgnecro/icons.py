@@ -30,8 +30,11 @@ def names(game_id: str) -> frozenset[str]:
         return _names[game_id]
 
 
+INVERTED = "~inv"   # suffix on a name: draw the icon with its colors reversed
+
+
 def has(game_id: str, name: str | None) -> bool:
-    return bool(name) and name in names(game_id)
+    return bool(name) and name.removesuffix(INVERTED) in names(game_id)
 
 
 def url(game_id: str, name: str) -> str:
@@ -43,9 +46,14 @@ def icon(game_id: str, name: str | None, title: str | None = None, css: str = ""
     """<span> drawing the icon, or "" when the game has no such icon."""
     if not has(game_id, name):
         return Markup("")
+    inverted = name.endswith(INVERTED)
+    name = name.removesuffix(INVERTED)
     label = html.escape(title or name.replace("_", " "))
-    return Markup(f'<span class="gi gi-{html.escape(name)} {html.escape(css)}" role="img" '
-                  f'aria-label="{label}" title="{label}" style="--gi: url(\'{url(game_id, name)}\')"></span>')
+    glyph = (f'<span class="gi gi-{html.escape(name)} {html.escape(css)}" role="img" '
+             f'aria-label="{label}" title="{label}" style="--gi: url(\'{url(game_id, name)}\')"></span>')
+    if inverted:   # light icon on a dark disc
+        glyph = f'<span class="gi-inv" title="{label}">{glyph}</span>'
+    return Markup(glyph)
 
 
 def slug(text: str) -> str:

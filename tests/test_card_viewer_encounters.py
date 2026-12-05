@@ -136,6 +136,11 @@ def test_encounter_and_campaign_icons():
     assert encounter_icon("zzz", "Cult of Umôrdhoth") == "cult_of_umordoth"     # close spelling
     assert encounter_icon("zzz", "Nothing Like This") is None
     assert pack_icon("dwl", 2) == "set" and pack_icon("core", 1) == "core"
+    assert pack_icon("eotep", 8) == "eoe_campaign" and pack_icon("nat", 60, "Nathaniel Cho") == "nate"
+    assert pack_icon("rtptc", 50) == "carcosa~inv"
+    assert pack_icon("zzz", 70, "Curse of the Rougarou") == "curse_of_the_rougarou"
+    from tcgnecro import icons
+    assert 'class="gi-inv"' in icons.icon("ahlcg", "carcosa~inv")
 
 
 def test_card_text_and_rows_use_svg_icons(client):
