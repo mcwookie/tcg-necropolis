@@ -49,6 +49,8 @@ from tcgnecro.deckbuilder.model import Action, Deck, DeckCard, Pool, Problem, Re
 from tcgnecro.deckbuilder.plugin import DeckbuilderPlugin
 from tcgnecro.games import ahlcg
 from tcgnecro.games.ahlcg import fetch_json
+from tcgnecro.games.ahlcg.icons import slot_icon
+from markupsafe import Markup
 
 API = "https://arkhamdb.com/api/public"
 PLAYER_TYPES = {"investigator", "asset", "event", "skill"}
@@ -726,21 +728,34 @@ class AhlcgPlugin(DeckbuilderPlugin):
 
     # ----- display ----------------------------------------------------------
 
+    def row_icons(self, card: DeckCard) -> list[tuple[str, str, str]]:
+        """Class, then slots, then skill icons (static/icons/ahlcg)."""
+        out = [(f, FACTION_NAMES.get(f, f), f"faction {f}") for f in card.get("factions") or []
+               if f != "mythos"]
+        out += [(name, slot, "slot") for slot in card.get("slots") or [] if (name := slot_icon(slot))]
+        out += [(s, s.title(), "skill") for s in card.get("skills") or []]
+        return out
+
     def detail_fields(self, card: DeckCard) -> list[tuple[str, str]]:
         raw = card.raw
+        icon = self.icon
+        classes = card.get("factions") or []
+        slots = card.get("slots") or []
+        skills = card.get("skills") or []
         fields = [
             ("Type", raw.get("type_code", "").title() + (" (weakness)" if card.get("kind") == "weakness" else "")),
-            ("Class", " / ".join(FACTION_NAMES.get(f, f) for f in card.get("factions"))),
+            ("Class", Markup(" / ").join(icon(f, None, f"faction {f}") + " " + FACTION_NAMES.get(f, f) for f in classes)),
             ("Level", str(raw["xp"]) if raw.get("xp") is not None else ""),
             ("Cost", "X" if raw.get("cost") is None and raw.get("type_code") in ("asset", "event") else str(raw.get("cost") or "")),
             ("Traits", raw.get("traits") or ""),
-            ("Slot", raw.get("real_slot") or ""),
-            ("Skill icons", " ".join(s.title() for s in card.get("skills"))),
-            ("Health / Sanity", f"{raw.get('health', '–')} / {raw.get('sanity', '–')}"
+            ("Slot", Markup(", ").join(icon(slot_icon(s), s, "slot") + " " + s for s in slots) if slots else ""),
+            ("Skill icons", Markup(" ").join(icon(s, s.title(), "skill") or s.title() for s in skills)),
+            ("Health / Sanity", Markup("{} {} / {} {}").format(icon("health", "Health"), raw.get("health", "–"),
+                                                             icon("sanity", "Sanity"), raw.get("sanity", "–"))
              if raw.get("health") is not None or raw.get("sanity") is not None else ""),
             ("Deck limit", "Forbidden" if raw.get("deck_limit") == 0 else str(raw.get("deck_limit") or "")),
             ("Taboo", raw.get("taboo_text") or ""),
-            ("Pack", f"{raw.get('pack_code')} #{raw.get('position')}"),
+            ("Pack", f"{raw.get('pack_name') or raw.get('pack_code')} #{raw.get('position')}"),
             ("Code", card.id),
         ]
         return [(k, v) for k, v in fields if v]

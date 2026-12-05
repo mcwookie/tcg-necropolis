@@ -63,6 +63,9 @@ class IconConfig(BaseModel):
     label: str
     title: str | None = None  # tooltip; defaults to the token name
     css: str | None = None    # extra CSS class
+    # An icon file (static/icons/<game>/<svg>.svg) to draw instead of the label;
+    # defaults to the token's own name. Without the file, the label is used.
+    svg: str | None = None
 
 
 class BadgeConfig(BaseModel):

@@ -180,13 +180,13 @@ label = "Cost, name"
 fields = ["cost", "name"]
 
 # ---- [tokens] in card text -------------------------------------------------
-# Drawn as small text badges. These are plain Unicode/text so the repo
-# carries no third-party icon font; see docs/ROADMAP.md for swapping in SVGs.
+# Drawn with the SVG icon of the same name in static/icons/ahlcg/ (or `svg`);
+# the label is the fallback when there is no file.
 
 [icons]
 action = { label = "➤", title = "Action" }
 reaction = { label = "⟲", title = "Reaction" }
-fast = { label = "ϟ", title = "Fast" }
+fast = { label = "ϟ", title = "Fast", svg = "free" }
 free = { label = "ϟ", title = "Free triggered ability" }
 willpower = { label = "Will", css = "skill" }
 intellect = { label = "Int", css = "skill" }
@@ -208,6 +208,9 @@ seeker = { label = "Seeker", css = "faction seeker" }
 rogue = { label = "Rogue", css = "faction rogue" }
 mystic = { label = "Mystic", css = "faction mystic" }
 survivor = { label = "Survivor", css = "faction survivor" }
+neutral = { label = "Neutral", css = "faction neutral" }
+mythos = { label = "Mythos" }
+unique = { label = "★", title = "Unique" }
 
 # ---- Queries (BuildQL) ------------------------------------------------------
 # Names follow arkham.build's BuildQL, aliases included, so queries copied from

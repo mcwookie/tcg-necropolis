@@ -37,6 +37,8 @@ DESCRIPTION = (
 # Logo tile used until static/logos/<id>.(svg|png|webp|jpg) exists: title, subtitle, background, text.
 LOGO_TILE = ('Arkham Horror', 'The Card Game', '#173404', '#C0DD97')
 
+from tcgnecro.games.ahlcg.icons import encounter_icon, pack_icon  # noqa: E402,F401  (used by the card viewer)
+
 API = "https://arkhamdb.com/api/public"
 USER_AGENT = "tcgnecro (+https://github.com/mcwookie/tcg-necropolis)"
 
@@ -53,7 +55,8 @@ KEPT_FIELDS = {
     "skill_willpower", "skill_intellect", "skill_combat", "skill_agility", "skill_wild",
     "health", "sanity", "deck_limit", "is_unique", "exceptional", "myriad", "permanent",
     "restrictions", "deck_options", "deck_requirements", "tags", "duplicate_of_code",
-    "alternate_of_code", "bonded_to", "encounter_code", "double_sided",
+    "alternate_of_code", "bonded_to", "encounter_code", "encounter_name", "encounter_position",
+    "double_sided",
     "customization_text", "back_flavor", "back_traits", "illustrator",
     # Scenario cards' numbers (enemy stats, shroud, clues...), kept with the card.
     "enemy_fight", "enemy_evade", "enemy_damage", "enemy_horror", "health_per_investigator",

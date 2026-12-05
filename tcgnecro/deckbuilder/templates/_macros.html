@@ -37,6 +37,13 @@
       {%- if owned is defined and owned is not none and card.id not in owned %}<span class="not-owned" title="Not in your collection">not owned</span>{% endif %}</div>
     {% set sub = plugin.subtitle(card) %}{% if sub %}<div class="sub">{{ sub }}</div>{% endif %}
   </div>
-  <div class="badges">{% for text, title in plugin.badges(card) %}<span title="{{ title }}">{{ text }}</span>{% endfor %}</div>
+  {{ row_badges(card, plugin) }}
 </div>
+{%- endmacro %}
+
+{# A row's icons (class, slots, skills: plugin.row_icons) and text badges (cost, level). #}
+{% macro row_badges(card, plugin) -%}
+<div class="badges">
+  {%- set icons = plugin.row_icons(card) %}{% if icons %}<span class="row-icons">{% for name, title, css in icons %}{{ plugin.icon(name, title, css) }}{% endfor %}</span>{% endif %}
+  {%- for text, title in plugin.badges(card) %}<span title="{{ title }}">{{ text }}</span>{% endfor %}</div>
 {%- endmacro %}

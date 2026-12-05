@@ -12,7 +12,10 @@
   <div>
     <h3 style="margin:0">{{ card.name }}</h3>
     {% if card.raw.subname %}<div class="muted">{{ card.raw.subname }}</div>{% endif %}
-    <dl>{% for label, value in plugin.detail_fields(card) %}<dt>{{ label }}</dt><dd style="margin:0">{{ value }}</dd>{% endfor %}</dl>
+    {# The card viewer gives `places`: its set and number, and its place in its encounter set. #}
+    {% set places = places if places is defined else [] %}
+    <dl>{% for label, name, number, icon in places %}<dt>{{ label }}</dt><dd style="margin:0">{{ plugin.icon(icon, name) }} {{ name }} {{ number }}</dd>{% endfor %}
+      {%- for label, value in plugin.detail_fields(card) if not (places and label == "Pack") %}<dt>{{ label }}</dt><dd style="margin:0">{{ value }}</dd>{% endfor %}</dl>
     {% if card.raw.text %}<div class="card-text">{{ plugin.render_text(card.raw.text) }}</div>{% endif %}
     {% if card.raw.back_text %}<hr><div class="card-text">{{ plugin.render_text(card.raw.back_text) }}</div>{% endif %}
     {% if card.raw.flavor %}<p class="flavor">{{ card.raw.flavor }}</p>{% endif %}

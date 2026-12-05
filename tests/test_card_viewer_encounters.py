@@ -60,7 +60,8 @@ def names(html):
 
 
 def headings(html):
-    return [h.rsplit(" (", 1)[0] for h in re.findall(r'<h3 class="list-group">([^<]+)</h3>', html)]
+    return [h.rsplit(" (", 1)[0] for h in [f"{name} ({n})" for name, n in re.findall(
+        r'<summary class="list-group">(?:<span[^>]*></span>)?\s*([^<]+?)\s*<span class="muted">\((\d+)\)</span>', html)]]
 
 
 def test_every_copy_is_listed_with_its_encounter_position(client):
@@ -105,3 +106,45 @@ def test_double_sided_cards_show_both_faces(client):
     assert "data-sides" in study and "01111@core~back.png" in study
     detail = client.get("/games/ahlcg/cards/01111").text
     assert "01111@core~back.png" in detail and "The back" in detail
+
+
+# ----- round 3: places in the popup, groups, icons ---------------------------------
+
+def test_popup_shows_set_number_and_the_copys_encounter_position(client):
+    html = client.get("/games/ahlcg/cards/01160?copy=2").text
+    assert "Core Set #160" in html and "The Gathering 3/6" in html
+    assert "The Gathering 2/6" in client.get("/games/ahlcg/cards/01160").text
+
+
+def test_groups_fold_and_are_never_split_between_pages(client, monkeypatch):
+    from tcgnecro.deckbuilder import viewer
+    monkeypatch.setattr(viewer, "PAGE_SIZE", 2)
+    html = client.get("/games/ahlcg/cards/list?f=1&show=other&group=encounter").text
+    assert '<details class="vgroup" open>' in html
+    assert names(html).count("Ghoul Minion") == 3 and "Show more" not in html   # one group, all of it
+
+
+def test_list_rows_link_each_copy(client):
+    html = client.get("/games/ahlcg/cards/list?f=1&show=other").text
+    assert "/games/ahlcg/cards/01160?copy=3" in html
+
+
+def test_encounter_and_campaign_icons():
+    from tcgnecro.games.ahlcg.icons import encounter_icon, pack_icon
+    assert encounter_icon("torch", "The Gathering") == "the_gathering"
+    assert encounter_icon("midnight_masks", "The Midnight Masks") == "midnight_masks"
+    assert encounter_icon("zzz", "Cult of Umôrdhoth") == "cult_of_umordoth"     # close spelling
+    assert encounter_icon("zzz", "Nothing Like This") is None
+    assert pack_icon("dwl", 2) == "set" and pack_icon("core", 1) == "core"
+
+
+def test_card_text_and_rows_use_svg_icons(client):
+    from tcgnecro.deckbuilder import markup, registry
+    plugin = registry.plugin("ahlcg")
+    text = str(plugin.render_text("[action] Spend 1 [per_investigator] clues. [fast] [nonsense]"))
+    assert "icons/ahlcg/action.svg" in text and "icons/ahlcg/per_investigator.svg" in text
+    assert "icons/ahlcg/free.svg" in text and "[nonsense]" in text
+    assert "icon-action" in str(markup.render("[action]", plugin.config.icons))   # no game: text badge
+    html = client.get("/games/ahlcg/cards/list?f=1&q=machete&copies=one").text
+    assert "icons/ahlcg/guardian.svg" in html and "icons/ahlcg/hand.svg" in html
+    assert client.get("/games/ahlcg/cards/01160").text.count("icons/ahlcg/the_gathering.svg") == 1
