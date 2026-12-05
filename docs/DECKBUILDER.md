@@ -551,7 +551,7 @@ Run everything with `.venv/bin/python -m pytest`.
 ## Game icons (`tcgnecro/icons.py`)
 
 SVG icons live in `static/icons/<game>/<name>.svg` (Arkham's come from the
-ArkhamDivider icon set). `icons.icon(game, name, title, css)` draws one as a CSS
+[ArkhamDivider](https://github.com/neizerth/ArkhamDivider) icon set; credits and license status in README.md). `icons.icon(game, name, title, css)` draws one as a CSS
 mask (`.gi`), so it takes the surrounding text color, or a class color such as
 `.gi.faction.guardian`; a missing file draws nothing. Card text tokens use the icon
 named after the token, or `svg` in `[icons]` (`fast` uses `free`), falling back to the
