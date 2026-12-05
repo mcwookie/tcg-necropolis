@@ -134,6 +134,15 @@ Asmodee). They are not covered by this license. Card data for Arkham Horror is
 downloaded from [ArkhamDB](https://arkhamdb.com) at run time and is not part of this
 repository.
 
+The Arkham Horror icons under `tcgnecro/static/icons/ahlcg/` (chaos tokens, classes,
+skills, slots, and campaign, pack and encounter set symbols) come from the icon set of
+[ArkhamDivider](https://github.com/neizerth/ArkhamDivider) by neizerth, which builds on
+the Arkham Cards icon font by zzorba. The symbols they depict are Fantasy Flight Games
+designs. ArkhamDivider publishes no license for this set, so the icons are **not**
+covered by this program's AGPL license: they are fan-made versions of the game's
+symbols, included with credit. Anyone who reuses or redistributes them should check
+with their makers.
+
 The bundled card data builds on community work:
 
 - Star Wars LCG rules fields: [swlcg-json](https://github.com/jgornick/swlcg-json),
