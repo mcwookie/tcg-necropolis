@@ -109,22 +109,54 @@ def test_bundled_effects_are_valid(tmp_path, monkeypatch):
     effects, warnings = sim.load_effects()
     assert warnings == []
     assert len(effects) > 150
-    assert effects["01030"]["name"] == "Magnifying Glass"
+    assert effects["01030"].name == "Magnifying Glass"
+
+
+def test_bundled_effects_are_in_the_current_format():
+    from tcgnecro.games.ahlcg import sim_convert
+    table = json.loads((sim.HERE / "sim_effects.json").read_text())
+    assert not [code for code, e in table.items() if not code.startswith("_") and sim_convert.is_old(e)]
 
 
 def test_effect_checks_catch_mistakes():
     problems = sim.check_effects({
-        "1": {"name": "A", "abilities": [{"action": "investigate", "skill": "wits"}]},
-        "2": {"name": "B", "commit": {"success": {"clue": 1}}},
+        "1": {"name": "A", "abilities": [{"when": "action", "test": {"action": "investigate", "skill": "wits"}}]},
+        "2": {"name": "B", "abilities": [{"when": "committed", "if": "test.passed", "do": [{"clue": 1}]}]},
         "3": {"name": "C", "bonus": {"intellect": 1}},
-        "4": {"name": "D", "commit": {"better": {"draw": 2}}},
-        "5": {"name": "E", "skill_bonus": {"intellect": 1}},
+        "4": {"name": "D", "abilities": [{"when": "after_tset", "do": [{"draw": 1}]}]},
+        "5": {"name": "E", "abilities": [{"when": "constant", "do": [{"skill": {"intellect": 1}}]}]},
+        "6": {"name": "F", "abilities": [{"when": "after_test", "if": "test.pased & test.margin >=",
+                                          "cost": {"uses": 1}, "do": [{"draw": 1, "resources": 1}]}]},
+        "7": {"name": "G", "abilities": [{"when": "play", "do": [{"draw": "hand_size - 2"}]}]},
     })
     assert any("unknown skill 'wits'" in p for p in problems)
-    assert any("unknown key 'clue'" in p for p in problems)
+    assert any("unknown effect 'clue' (did you mean 'clues'?)" in p for p in problems)
     assert any("unknown key 'bonus'" in p for p in problems)
-    assert any("needs 'by'" in p for p in problems)
+    assert any("unknown trigger 'after_tset' (did you mean 'after_test'?)" in p for p in problems)
+    assert any(p.startswith("6 (F) ability 1.if:") for p in problems)
+    assert any("unknown cost 'uses' (did you mean 'use'?)" in p for p in problems)
+    assert any("exactly one effect" in p for p in problems)
+    assert any("Unknown name 'hand_size'" in p for p in problems)
     assert not any(p.startswith("5 ") for p in problems)
+
+
+def test_old_format_entries_are_converted_and_checked():
+    """Entries written before the abilities format still load (servers' own
+    files), converted as they load; their mistakes are still named."""
+    assert sim.check_effects({"1": {"name": "Glass", "action_bonus": {"investigate": {"intellect": 1}}}}) == []
+    problems = sim.check_effects({
+        "1": {"name": "A", "abilities": [{"action": "investigate", "skill": "wits"}]},
+        "2": {"name": "B", "commit": {"success": {"clue": 1}}},
+        "4": {"name": "D", "commit": {"better": {"draw": 2}}},
+        "5": {"name": "E", "reactions": [{"after": "token"}]},
+    })
+    assert any("unknown skill 'wits'" in p for p in problems)
+    assert any("unknown effect 'clue'" in p for p in problems)
+    assert any("needs 'by'" in p for p in problems)
+    assert any("needs 'tokens'" in p for p in problems)
+    glass = sim.entry({"action_bonus": {"investigate": {"intellect": 1}}, "if_controls": ["Tome"]})
+    assert glass.abilities[0].raw == {"when": "constant", "if": "controls(['Tome'])",
+                                      "do": [{"skill": {"intellect": 1}, "if": "test.kind == 'investigate'"}]}
 
 
 def test_server_effects_override_bundled_ones(tmp_path, monkeypatch):
@@ -133,13 +165,17 @@ def test_server_effects_override_bundled_ones(tmp_path, monkeypatch):
     folder.mkdir(parents=True)
     (folder / "sim_effects.json").write_text(json.dumps({
         "01030": None,                                                    # removed
-        "99001": {"name": "Mystery Gadget", "skill_bonus": {"agility": 2}},  # added
-        "99002": {"name": "Broken", "skill_bonus": {"luck": 1}},          # skipped
+        "99001": {"name": "Mystery Gadget", "abilities": [                # added
+            {"when": "constant", "do": [{"skill": {"agility": 2}}]}]},
+        "99002": {"name": "Broken", "abilities": [{"when": "constant", "do": [{"skill": {"luck": 1}}]}]},  # skipped
+        "99003": {"name": "Old Style", "skill_bonus": {"agility": 1}},    # old format: converted, with a warning
     }))
     effects, warnings = sim.load_effects()
     assert "01030" not in effects
-    assert effects["99001"]["skill_bonus"] == {"agility": 2}
+    assert effects["99001"].abilities[0].do[0].value == {"agility": 2}
     assert "99002" not in effects and any("luck" in w for w in warnings)
+    assert effects["99003"].abilities[0].do[0].value == {"agility": 1}
+    assert any("old format (99003)" in w for w in warnings)
 
 
 # ----- the engine --------------------------------------------------------------
@@ -326,26 +362,29 @@ def engine(goal=0.75, bag=(("0", 0, False), ("-1", -1, False)), action="investig
 
 def test_new_effect_keys_are_checked():
     ok = {
-        "1": {"name": "Candles", "token_bonus": {"tokens": ["skull", "1"], "value": 1}},
-        "2": {"name": "Look", "trigger": "failed", "failed": {"when": "investigate", "by": 2}, "play": {"clues": 2}},
-        "3": {"name": "Stance", "icons_from": {"combat": "agility"}},
-        "4": {"name": "Pipe", "uses": 3, "abilities": [{"action": "heal", "fast": True, "use": 1,
-                                                         "success": {"heal_horror": 1, "take_damage": 1}}]},
-        "5": {"name": "Peter", "self_heal": {"horror": 1}, "reactions": [{"after": "hurt", "draw": 1}]},
+        "1": {"name": "Candles", "abilities": [{"when": "constant",
+                                                "do": [{"token": {"tokens": ["skull", "1"], "value": 1}}]}]},
+        "2": {"name": "Look", "abilities": [{"when": "after_test", "cost": {"play": True},
+                                             "if": "not test.passed & test.kind == 'investigate' & test.margin >= -2",
+                                             "do": [{"clues": 2}]}]},
+        "3": {"name": "Stance", "icons": {"from": {"combat": "agility"}}},
+        "4": {"name": "Pipe", "counters": {"uses": 3}, "abilities": [
+            {"when": "action", "use_for": "heal", "cost": {"actions": 0, "use": 1},
+             "do": [{"heal": {"horror": 1}}, {"take": {"damage": 1}}]}]},
+        "5": {"name": "Peter", "abilities": [{"when": "turn_start", "do": [{"heal_self": {"horror": 1}}]},
+                                             {"when": "damage_taken", "do": [{"draw": 1}]}]},
     }
     assert sim.check_effects(ok) == []
     problems = sim.check_effects({
-        "6": {"name": "A", "token_bonus": {"tokens": ["banana"], "value": 1}},
-        "7": {"name": "B", "failed": {"by": 2}},
-        "8": {"name": "C", "icons_from": {"combat": "luck"}},
-        "9": {"name": "D", "self_heal": {"sanity": 1}},
-        "10": {"name": "E", "reactions": [{"after": "token"}]},
+        "6": {"name": "A", "abilities": [{"when": "constant", "do": [{"token": {"tokens": ["banana"], "value": 1}}]}]},
+        "8": {"name": "C", "icons": {"from": {"combat": "luck"}}},
+        "9": {"name": "D", "abilities": [{"when": "turn_start", "do": [{"heal_self": {"sanity": 1}}]}]},
+        "10": {"name": "E", "abilities": [{"when": "token_revealed", "if": "token ?? ['skul'] & test.mragin > 0"}]},
     })
     assert any("unknown token 'banana'" in p for p in problems)
-    assert any("needs \"trigger\": \"failed\"" in p for p in problems)
-    assert any("icons_from" in p for p in problems)
-    assert any("self_heal" in p for p in problems)
-    assert any("needs 'tokens'" in p for p in problems)
+    assert any("icons: from" in p for p in problems)
+    assert any("heal_self: unknown key 'sanity'" in p for p in problems)
+    assert any("'test' has no 'mragin' (did you mean 'test.margin'?)" in p for p in problems)
 
 
 def test_icons_from_follow_the_investigator():
@@ -375,12 +414,18 @@ def test_token_bonus_changes_the_pass_chance():
     assert run.chance(0) == 1.0
 
 
+def event_method(run, test, action, **ability):
+    """A test event as a method run.test can use."""
+    card = sc("Event", "event", {"abilities": [{"when": "action", "cost": {"play": True}, "test": test, **ability}]})
+    return run._method(card.event_ability, action, event=card)
+
+
 def test_automatic_tests_and_defeat():
     run = engine(bag=(("auto_fail", 0, True),), action="fight")
-    decoy = {"action": "evade", "auto": True}
-    assert run.test("agility", "evade", 0, 9, {"ability": decoy, "event": sc("Decoy", "event")})[0]
-    slayer = {"action": "fight", "auto": True, "defeat": True}
-    run.test("combat", "fight", 0, 9, {"ability": slayer, "event": sc("Monster Slayer", "event")})
+    decoy = event_method(run, {"action": "evade", "auto": True}, "evade")
+    assert run.test("agility", "evade", 0, 9, decoy)[0]
+    slayer = event_method(run, {"action": "fight", "auto": True, "defeat": True}, "fight")
+    run.test("combat", "fight", 0, 9, slayer)
     assert run.defeats == 1 and run.progress == 3   # all 3 of the enemy's health
 
 
@@ -473,6 +518,6 @@ def test_desperate_skills_and_costs_in_damage():
     assert run._commit_candidates("willpower", None) == []
     run.horror = 2
     assert run._commit_candidates("willpower", None) == [(prayers, 4)]
-    eclipse = {"action": "fight", "skill": "willpower", "pay": {"take_damage": 2}}
-    run.test("willpower", "fight", 3, 1, {"ability": eclipse, "event": sc("Blood Eclipse", "event")})
+    eclipse = event_method(run, {"action": "fight", "skill": "willpower"}, "fight", do=[{"take": {"damage": 2}}])
+    run.test("willpower", "fight", 3, 1, eclipse)
     assert run.damage == 2

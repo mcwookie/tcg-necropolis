@@ -192,117 +192,190 @@ Put a JSON file at `data/custom/ahlcg/sim_effects.json` (next to custom cards; s
 
 ```json
 {
-  "05024": {"name": "Fingerprint Kit", "uses": 3,
-            "abilities": [{"action": "investigate", "bonus": 1, "use": 1, "exhaust": true,
-                           "success": {"clues": 1}}]},
-  "90123": {"name": "My Homebrew Lantern", "action_bonus": {"investigate": {"intellect": 2}}},
+  "05024": {"name": "Fingerprint Kit", "counters": {"uses": 3},
+            "abilities": [{"when": "action", "cost": {"use": 1, "exhaust": true},
+                           "test": {"action": "investigate", "bonus": 1, "success": [{"clues": 1}]}}]},
+  "90123": {"name": "My Homebrew Lantern",
+            "abilities": [{"when": "constant", "if": "test.kind == 'investigate'",
+                           "do": [{"skill": {"intellect": 2}}]}]},
   "01020": null
 }
 ```
 
 An entry replaces the bundled one for that code, `null` removes it (the card then counts
 for its icons only), and codes of custom cards work too. An entry with a mistake is
-skipped and named in the results page's warnings; the rest still load. Changes apply to
-the next run, with no restart. Entries that are right for everyone belong in the bundled
-file; send them upstream.
+skipped and named in the results page's warnings, with a "did you mean" hint for
+misspelled names; the rest still load. Changes apply to the next run, with no restart.
+Entries that are right for everyone belong in the bundled file; send them upstream.
+
+Files written for the older format (keys such as `skill_bonus`, `pump`, `reactions`,
+`trigger`, `commit`) still work: those entries are converted as they load, and the
+warnings say how many there were. To convert a file for good, run
+
+```bash
+.venv/bin/python -m tcgnecro.games.ahlcg.sim_convert data/custom/ahlcg/sim_effects.json
+```
+
+which rewrites it in place (keep a copy if you want the old one).
 
 ### Format
 
 Each entry is an object. `name` (the card's name) and `note` (an approximation worth
-mentioning; shown in the results) are for people. Everything else is optional:
+mentioning; shown in the results) are for people. The rest says what the card does:
+**facts** (plain properties, like extra slots) and **abilities** (things that happen at
+a moment, possibly for a cost, possibly only if a condition holds).
 
-**Assets in play**
+```json
+"01087": {"name": "Flashlight", "counters": {"uses": 3},
+          "abilities": [{"when": "action", "cost": {"use": 1},
+                         "test": {"action": "investigate", "bonus": 2}}]},
+"01030": {"name": "Magnifying Glass",
+          "abilities": [{"when": "constant", "do": [{"skill": {"intellect": 1}, "if": "test.kind == 'investigate'"}]}]},
+"01034": {"name": "Hyperawareness",
+          "abilities": [{"when": "during_test", "if": "test.skill ?? ['intellect', 'agility']",
+                         "cost": {"resources": 1}, "do": [{"boost": 1}]}]},
+"01039": {"name": "Deduction",
+          "abilities": [{"when": "committed", "if": "test.passed & test.kind == 'investigate'",
+                         "do": [{"clues": 1}]}]},
+"01022": {"name": "Evidence!",
+          "abilities": [{"when": "enemy_defeated", "cost": {"play": true}, "do": [{"clues": 1}]}]}
+```
 
-| Key | Example | Meaning |
-|---|---|---|
-| `skill_bonus` | `{"willpower": 1}` | Always +1 willpower (Holy Rosary) |
-| `action_bonus` | `{"investigate": {"intellect": 1}}` | Bonus during one kind of test: `investigate`, `fight`, `evade`, `treachery` (Magnifying Glass) |
-| `if_controls` | `["Tome", "Relic"]` | The bonuses apply only while you control another asset with one of these traits (Whitton Greene) |
-| `uses` | `4` | Starting ammo, charges, supplies... |
-| `abilities` | `[{...}]` | Actions the card offers; see below |
-| `if_hand` | `5` | The bonuses apply only with at least this many cards in hand (Celaeno Fragments) |
-| `pump` | `{"skills": ["intellect", "agility"], "cost": 1, "value": 1}` | Spend resources during a test for +value (Hyperawareness). Also: `when` (list of test kinds), `value_when` (`{"evade": 2}`), `min_hand` (Higher Education), `free` (free uses each round, level 4 versions), `use` (spend uses instead), `max` (per test), `exhaust` (once per round: Ice Pick), `own` (only on this card's own ability: Fire Axe), `traits` (only on tests on a card with one of these traits: Prophetic), `value_traits` (`{"traits": ["Spell"], "value": 2}`: Spiritual Intuition) |
-| `refill` | `true` | Its uses are replenished at the start of each round (Prophetic) |
-| `reactions` | `[{"after": "success", "when": "investigate", "resources": 1}]` | After a test passes or fails: gain a result. Also `by` (succeed by at least N) and `exhaust` (once per round) (Dr. Milan Christopher, Rabbit's Foot). `"after": "token"` with `tokens` reacts to a revealed token (Jewel of Aureolus); `"hurt"` after you take damage or horror (Jim Culver), with `use` to spend a use (Bandages); `"attack"` with `"cancel": 1` cancels an enemy attack (Suggestion); `"attacked"` after an enemy attack hits (Guard Dog) |
-| `token_bonus` | `{"tokens": ["skull", "cultist"], "value": 1}` | Those tokens count this much more for you (Ritual Candles). Number tokens are named `"1"` (+1), `"0"`, `"-1"`... |
-| `after_play` | `{"traits": ["Spell"], "draw": 1}` | After you play a card with one of these traits: gain the rest as a result (Heirloom of Hyperborea) |
-| `discard_end` | `true` | Discarded at the end of the round it's played (Colt Vest Pocket) |
-| `self_heal` | `{"horror": 1}` | Heals this much of its own damage, horror or `either` when your turn begins (Peter Sylvestre) |
-| `health_bonus`, `sanity_bonus` | `1` | More (or, negative, less) health or sanity for the investigator (Five of Pentacles, St. Hubert's Key) |
-| `opening_hand`, `start_resources` | `1` | Permanents: extra cards in the opening hand (Studious), extra starting resources (Another Day, Another Dollar) |
-| `turn_start` | `{"resources": 1}` | At the start of each turn (Lone Wolf) |
-| `extra_actions` | `1` | Extra actions each turn (Leo De Luca) |
-| `enter` | `{"draw": 2}` | When it enters play (Laboratory Assistant) |
-| `hand_size` | `2` | Raises the hand limit |
-| `slots` | `{"ally": 1}` | Extra slots (Charisma) |
-| `opening_play` | `true` | Put into play from the opening hand (Death • XIII) |
-
-**Abilities** (`abilities` on assets, `test` on events)
+**An ability** is an object with:
 
 | Key | Meaning |
 |---|---|
-| `action` | `investigate`, `fight`, `evade`, or `resources` (an action that gains resources, like Dario El-Amin) |
+| `when` | The moment it applies (required; list below) |
+| `if` | A condition (an expression, below); the ability is skipped when it's false |
+| `cost` | What using it costs (list below). Without one, it happens on its own |
+| `do` | A list of effects, carried out in order |
+| `limit` | `{"per": "test", "max": 3}`: at most this many times per `test`, `turn`, `round` or `phase` |
+| `test` | `action` abilities only: the skill test it makes (below) |
+| `free` | `during_test` abilities: this many uses a round don't pay the cost (level 4 talents) |
+| `use_for` | `action` abilities with no test: `resources` (Dario El-Amin) or `heal` (First Aid), so the player knows when it's worth an action |
+
+**Moments** (`when`):
+
+| `when` | What it is | Examples |
+|---|---|---|
+| `constant` | Always on while in play: bonuses (`skill`, `health`, `sanity`, `token`) | Holy Rosary, Magnifying Glass |
+| `action` | An action on an asset, or an event that is a test action | Flashlight, Backstab |
+| `play` | An event played for its effect | Emergency Cache |
+| `enter` | The asset enters play | Laboratory Assistant |
+| `round_start` | Start of the round, before your turn | Prophetic's refill |
+| `turn_start` | Your turn begins | Lone Wolf, Peter Sylvestre |
+| `during_test` | During a test: pay for `boost` | Hyperawareness, Fire Axe |
+| `committed` | This card was committed; after the test resolves | Deduction, Opportunist |
+| `after_test` | After any test passes or fails | Rabbit's Foot, "Look what I found!" |
+| `token_revealed` | A chaos token was revealed (`token` names it) | Jewel of Aureolus |
+| `would_fail` | A test would fail | Lucky! |
+| `enemy_defeated` | After you defeat an enemy | Evidence! |
+| `would_take_damage` | You're about to take damage and/or horror (`damage`, `horror`, `lethal`; after a `cancel`, `cancelled` is how much was cancelled) | "I've had worse…", Perseverance |
+| `damage_taken` | After you take damage and/or horror | Jim Culver, Bandages |
+| `enemy_attack` | An enemy attacks you | Dodge, Suggestion |
+| `attacked` | After an enemy attack damages you | Guard Dog, Lesson Learned |
+| `treachery` | The round's treachery test is about to happen | Ward of Protection |
+| `card_played` | After you play another card (`played` is that card) | Heirloom of Hyperborea |
+
+**Costs** (`cost`): `actions` (default 1 for `action` abilities; 0 for fast ones like
+Canteen; 2 for Sledgehammer's big swing), `resources`, `use` (uses spent from this
+card), `exhaust` (once a round), `play` (an event in hand: pay its cost and discard it;
+"Fast." is read from the text), `discard_self` (discard this card, as with Knife's
+second ability).
+
+**Effects** (each `do` item is an object with one of these, plus optional `if`):
+
+| Effect | Example | Meaning |
+|---|---|---|
+| `resources`, `draw`, `clues`, `damage`, `actions` | `{"draw": 1}` | Gain that many (negative loses: "Watch this!"); `damage` is to the enemy, `actions` an extra action this turn |
+| `heal` | `{"heal": {"either": 1}}` | Heal `damage`, `horror`, or `either` (whichever is closer to defeating you) |
+| `take` | `{"take": {"horror": 1}}` | Take damage or horror |
+| `skill` | `{"skill": {"intellect": 1}}` | `constant`: +1 to that skill |
+| `health`, `sanity` | `{"health": 1}` | `constant`: more (or less) health or sanity |
+| `token` | `{"token": {"tokens": ["skull"], "value": 1}}` | `constant`: those tokens count this much more for you (Ritual Candles). Number tokens are named `"1"` (+1), `"0"`, `"-1"`... |
+| `boost` | `{"boost": 2}` | `during_test`: +2 to this test |
+| `rescue` | `{"rescue": 2}` | `would_fail`: +2 to save the test (Lucky!) |
+| `cancel` | `{"cancel": 2}` | `would_take_damage`: cancel up to 2 damage and horror |
+| `cancel_attack`, `cancel_treachery` | `{"cancel_attack": true}` | Cancel the attack, or the treachery test |
+| `refill` | `{"refill": true}` | Refill this card's uses |
+| `heal_self` | `{"heal_self": {"horror": 1}}` | Heal damage or horror on this asset |
+| `return_to_hand` | `{"return_to_hand": true}` | `committed`: this skill goes back to your hand |
+| `discard_self`, `end_turn` | `{"end_turn": true}` | Discard this card; your turn ends |
+
+An amount can be an expression instead of a number: Spiritual Intuition boosts by
+`"pick(test.traits ?? ['Spell', 'Ritual'], 2, 1)"`, and "I've had worse…" gains
+`{"resources": "cancelled"}`.
+
+**The test part** of an `action` ability:
+
+| Key | Meaning |
+|---|---|
+| `action` | `investigate`, `fight` or `evade` |
 | `skill` | Use this skill instead, e.g. `"willpower"`; a list means the better of them (Thieves' Kit) |
 | `base` | Use this base skill value (Duke: 4) |
 | `add_skill` | Add another skill's base value (Polished Cane: agility) |
 | `bonus` | +N for this test |
-| `actions` | Actions it costs (default 1; Sledgehammer's big swing is 2) |
-| `use` | Uses it spends |
-| `exhaust` | Once per round |
-| `discard` | Discards the card (Knife's second ability) |
-| `discard_on` | Discarded if one of these tokens is revealed: `skull`, `cultist`, `tablet`, `elder_thing`, `auto_fail` (Baseball Bat) |
-| `end_turn_on` | The turn ends if one of these tokens is revealed (Rite of Seeking) |
-| `success` | Result on success, on top of the normal clue or damage, e.g. `{"damage": 1}` |
-| `better` | Result instead of `success` when succeeding by at least `by`: `{"by": 2, "damage": 1}` |
+| `success` | Effects on success, on top of the normal clue or damage: `[{"damage": 1}]` |
+| `better` | `{"by": 2, "do": [{"damage": 1}]}`: instead of `success` when succeeding by at least 2 |
 | `instead` | `true`: success gives only `success`, not the normal clue or damage (Burglary) |
 | `damage_by_margin` | `[1, 5]`: damage equals the margin of success, within these bounds (Shotgun) |
-| `retry` | `{"bonus": 1}`: on failure, test again once a round with this bonus instead (Old Compass) |
-| `return_by` | Events: return to hand when succeeding by at least N (Pilfer level 3) |
-| `return_on_fail` | Events: return to hand when the test fails ("Shove off!") |
-| `auto` | `true`: succeeds automatically, with no token and no commits (Toe to Toe, Cunning Distraction) |
-| `defeat` | `true`: a successful attack defeats the enemy (Monster Slayer level 5) |
-| `ready_on_fail` | `true`: not exhausted when the test fails (Mariner's Compass level 2) |
-| `keep_by` | Discarded unless the test succeeds by at least N (Lockpicks) |
-| `use_unless_by` | Spends `use` only when the test doesn't succeed by at least N (Suggestion) |
-| `discard_end` | `true`: once used, discarded at the end of the round (Colt Vest Pocket level 2) |
-| `horror_on`, `damage_on` | Take 1 horror (damage) if one of these tokens is revealed (Shrivelling, Azure Flame) |
-| `pay` | A result applied when the ability is used, such as `{"take_damage": 2}` (Blood Eclipse) |
-| `fast` | Healing abilities: `true` when it takes no action (Canteen) |
+| `retry` | `{"bonus": 1}`: on failure, test again once a round with this bonus (Old Compass) |
+| `auto` | `true`: succeeds automatically, with no token and no commits (Cunning Distraction) |
+| `defeat` | `true`: a successful attack defeats the enemy (Monster Slayer) |
+| `tokens` | `{"skull": [{"take": {"horror": 1}}]}`: effects when that token is revealed (Shrivelling, Baseball Bat, Rite of Seeking) |
+| `return_if` | Events: back to hand if this holds (Pilfer: `"test.passed & test.margin >= 2"`) |
+| `keep_if` | Discarded unless this holds (Lockpicks) |
+| `ready_if` | Readied again if this holds (Mariner's Compass: `"not test.passed"`) |
+| `refund_use_if` | The spent use comes back if this holds (Suggestion) |
+| `discard_end` | `true`: once used, discarded at the end of the round (Colt Vest Pocket) |
 
-`action` can also be `heal`: an ability used to heal when you are hurting, such as First
-Aid's `{"action": "heal", "use": 1, "success": {"heal": 1}}`.
+An ability's own `do` happens when it's used, before the test: Blood Eclipse's
+`{"take": {"damage": 2}}`.
 
-**Events**
+**Facts** (top-level keys of the entry):
 
-| Key | Meaning |
-|---|---|
-| `play` | Result when played: `{"resources": 3}` (Emergency Cache), `{"draw": 3}`, `{"clues": 1}`, `{"damage": 1}` |
-| `test` | The event is a test action: an ability as above (Backstab: `{"action": "fight", "skill": "agility", "success": {"damage": 2}}`) |
-| `trigger` | Held until something happens: `defeat` (after you defeat an enemy: Evidence!), `fail` (when a test would fail: Lucky!), `failed` or `passed` (after a test fails or passes, with the condition in a key of the same name, `{"when": "investigate", "by": 2}`: "Look what I found!", Belly of the Beast), `damaged` (when you're dealt damage or horror: "I've had worse…"), `attack` (cancel an enemy attack: Dodge), `attacked` (after an enemy attack damages you: Lesson Learned) or `treachery` (cancel the round's treachery test: Ward of Protection) |
-| `rescue` | With `trigger: fail`, +N to save a failing test |
-| `cancel` | With `trigger: damaged`, cancel up to N damage and horror; `cancel_gain: "resources"` gains that many resources; `cancel_if_lethal: true` only when it would defeat you (Perseverance) |
-| `play_actions` | Actions it takes to play (Bank Job: 2) |
-| `cost` | Its cost, for X-cost cards (Jenny's Twin .45s) |
+| Key | Example | Meaning |
+|---|---|---|
+| `counters` | `{"uses": 3}` | Starting ammo, charges, supplies... |
+| `slots` | `{"ally": 1}` | Extra slots (Charisma) |
+| `hand_size` | `2` | Raises the hand limit |
+| `extra_actions` | `1` | Extra actions each turn (Leo De Luca) |
+| `start_resources`, `opening_hand` | `1` | Permanents: extra starting resources, extra cards in the opening hand |
+| `opening_play` | `true` | Put into play from the opening hand (Death • XIII) |
+| `cost` | `4` | Its cost, for X-cost cards (Jenny's Twin .45s) |
+| `play_actions` | `2` | Actions it takes to play (Bank Job) |
+| `discard_end` | `true` | Discarded at the end of the round it's played |
+| `commit_if` | `"sanity_left <= 3"` | Only commit this skill when this holds (Desperate Search; Inquiring Mind: `"test.kind == 'investigate'"`) |
+| `icons` | `{"from": {"combat": "agility"}}` | Icons equal to a skill (Defensive Stance; `{"wild": "lowest_other"}` for Savant). Also `when` (`{"investigate": 2}` or `{"any": 2}` extra wild icons: Gumption), `traits` (`{"traits": ["Item"], "wild": 2}`: Armed to the Teeth), `per_damage` (one wild icon per this much damage on you: Rough) |
 
-**Skills**
+"Fast." (free to play) and "Max 1 committed per skill test." are read from the card
+text and need no entry.
 
-| Key | Meaning |
-|---|---|
-| `commit` | What happens when committed: `success`, `better`, `fail` results; `when` limits them to one kind of test (Deduction: `investigate`); `return_by` (Opportunist); `return_on_fail` |
-| `commit_only` | Only commit it to this kind of test (Inquiring Mind: `investigate`) |
-| `commit_if` | `{"sanity_left": 3}`: only commit it with this much remaining sanity (or `health_left`) or less (Desperate Search) |
-| `icons_from` | Icons equal to one of your skills: `{"combat": "agility"}` (Defensive Stance), or `{"wild": "lowest_other"}` (Savant) |
-| `icons_when` | Extra wild icons on some kinds of test: `{"investigate": 2}` (Know the Scene), `{"any": 2}` (Gumption) |
-| `icons_traits` | `{"traits": ["Item"], "wild": 2}`: extra wild icons on tests on such a card (Armed to the Teeth) |
-| `icons_damage` | One wild icon per this much damage on you, rounded up (Rough) |
+**Expressions** (`if`, `commit_if`, the test part's `*_if`, and amounts) use the
+same operators as the deck builder's Query box ([BUILDQL.md](BUILDQL.md)): `&` (or
+`and`), `|` (or `or`), `not`, `== != < <= > >=`, `??` (any of: `test.skill ??
+['intellect', 'agility']`), `!??` (none of), `+ - * / %`, numbers, `'strings'`,
+`true`/`false`, and `[lists]`. Functions: `min`, `max`, `abs`, `count`,
+`pick(condition, a, b)`, and `controls([traits])` (you control another asset with one
+of these traits: Whitton Greene). Names:
 
-A **result** is an object with any of `clues`, `damage`, `draw`, `resources`,
-`actions` (an extra action this turn, as with Quick Thinking), `heal_damage`,
-`heal_horror`, `heal` (damage or horror, whichever is closer to defeating you),
-`take_damage` and `take_horror`. Numbers can be negative ("Watch this!" loses its bet).
+- Always: `hand` (cards in hand), `resources`, `damage`, `horror`, `health_left`,
+  `sanity_left`, and for an asset `uses` and `exhausted`.
+- In a test: `test.kind` (`investigate`, `fight`, `evade`, `treachery`), `test.skill`,
+  `test.passed`, `test.margin` (how much it passed by; negative when it failed),
+  `test.source` (the card whose ability made it; compare with `self`),
+  `test.traits` (that card's traits), `test.token`.
+- `token` in `token_revealed`; `played.traits`, `played.type`, `played.cost`,
+  `played.name` in `card_played`; `damage`, `horror`, `lethal`, `cancelled` in
+  `would_take_damage`.
 
-"Fast." in a card's text makes it free to play, and "Max 1 committed per skill test."
-is read from the text too; neither needs an entry.
+Names are checked when the table loads: a misspelled name or a name used at the wrong
+moment is a load error, not a silent false.
+
+**Handlers.** A card the format can't express can name a Python function instead:
+`"handler": "my_card"`, with the function in `tcgnecro/games/ahlcg/sim_handlers.py`
+(see the docstring there). Only bundled code can define handlers; a server's
+`sim_effects.json` can name one but can't add one. No card needs one yet.
 
 ## Chaos bags
 
@@ -319,7 +392,11 @@ in on the page).
 | `deckbuilder/plugin.py` | `sim_settings(deck, pool)` (empty: no simulator, no button) and `simulate(deck, pool, values)` hooks |
 | `deckbuilder/routes.py` | `GET /decks/{id}/simulate` (the page) and `GET /decks/{id}/simulate/run` (the results fragment; sets `HX-Replace-Url` so the address keeps the settings; `?vs=<deck id>` compares) |
 | `deckbuilder/templates/simulate.html`, `_simulation.html` | The page and the results, rendered block by block |
-| `games/ahlcg/simulate.py` | The Arkham engine: effects loading and checking, cards, the chaos bag, `Run` (one game), `Stats`, the report |
+| `deckbuilder/effects/` | Game-agnostic card effects core: expressions (`expr.py`), compiling entries against a game's vocabulary and running effect lists (`core.py`), the bundled-plus-server table loader (`loader.py`). See [DECKBUILDER.md](DECKBUILDER.md#card-effects-engine) |
+| `games/ahlcg/sim_vocab.py` | Arkham's vocabulary: the moments, costs, effects, facts, names and functions above, with their checks |
+| `games/ahlcg/simulate.py` | The Arkham engine: effects loading, cards, the chaos bag, `Run` (one game; fires the moments and applies the effects), `Stats`, the report |
+| `games/ahlcg/sim_convert.py` | Converts old-format entries (the loader uses it for server files; also a CLI) |
+| `games/ahlcg/sim_handlers.py` | Python handlers for cards the format can't express (none yet) |
 | `games/ahlcg/sim_effects.json`, `chaos_bags.toml` | Data |
 
 The engine's docstring is the map. In short: `Setup` holds everything fixed for one
@@ -336,5 +413,11 @@ difficulties × every turn).
 Another game can add a simulator by implementing the two hooks and returning a
 `SimReport`; the page, form and charts come for free.
 
-Tests: `tests/test_ahlcg_simulate.py` (bag parsing and pass chances, the effects table
-and server overrides, the newer effect keys, damage, horror, soak, healing and defeat, determinism, policy behaviour, comparing two decks, the web routes).
+Tests: `tests/test_ahlcg_simulate.py` (bag parsing and pass chances, the effects table,
+its checks, old-format conversion and server overrides, damage, horror, soak, healing and
+defeat, determinism, policy behaviour, comparing two decks, the web routes);
+`tests/test_sim_golden.py` (38 real decks under 6 setting profiles must give exactly the
+reports they gave before the effects engine was rebuilt; the fixture holds fingerprints,
+and `python -m tests.sim_golden` regenerates them after an intended change);
+`tests/test_effects_core.py` (the core, with a small Marvel Champions vocabulary as a
+second game).

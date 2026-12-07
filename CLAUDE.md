@@ -51,8 +51,8 @@ previews use a scratch copy**: copy `index.db`, `users.json`, `decks/`; symlink
 | `tcgnecro/decklist.py`, `pdf.py` | decklist parsing/printing choice, PDF layout (PyMuPDF) |
 | `tcgnecro/games/<id>/` | per game: catalog (`load_source` → `build_catalog`), `backs/`, `display_rotation`, `DESCRIPTION`, `LOGO_TILE`, deck builder (`deckbuilder.py` rules + `deckbuilder.toml` config) |
 | `tcgnecro/games/custom.py` | merges `data/custom/<game>/` cards into catalogs, skipping bad records with warnings |
-| `tcgnecro/deckbuilder/` | game-agnostic deck builder: plugin base, registry/pools, filters, routes, sync (ArkhamDB/MarvelCDB), `simulate.py` (deck simulation core), `buildql.py` (Query box language), templates |
-| `tcgnecro/games/ahlcg/simulate.py` | Arkham deck simulator (Monte Carlo); card effects in `sim_effects.json` (servers add `data/custom/ahlcg/sim_effects.json`), bags in `chaos_bags.toml` |
+| `tcgnecro/deckbuilder/` | game-agnostic deck builder: plugin base, registry/pools, filters, routes, sync (ArkhamDB/MarvelCDB), `simulate.py` (deck simulation core), `effects/` (card effects engine: expressions, entries, running), `buildql.py` (Query box language), templates |
+| `tcgnecro/games/ahlcg/simulate.py` | Arkham deck simulator (Monte Carlo); card effects in `sim_effects.json` (servers add `data/custom/ahlcg/sim_effects.json`), checked against `sim_vocab.py`; bags in `chaos_bags.toml`. `tests/test_sim_golden.py` pins its results: regenerate with `python -m tests.sim_golden` only for an intended change |
 | `tcgnecro/templates/`, `static/` | Jinja + HTMX pages; `app.css`; `static/logos/<id>.(svg\|png\|webp\|jpg)` replaces a game's text tile |
 | `deploy/`, `compose.yaml`, `Dockerfile` | Docker image, compose (optional `https` Caddy and `tunnel` cloudflared profiles), update timer |
 

@@ -40,8 +40,8 @@ attack a round, enemy keywords, locations and movement, investigator abilities
 bless and curse tokens.
 """
 
+import dataclasses
 import functools
-import json
 import random
 import re
 import time
@@ -50,10 +50,16 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from tcgnecro.deckbuilder.effects import (EMPTY, WILD, Ability, Context, Entry, LastingEffects, compile_entry,
+                                          resolve, summary)
+from tcgnecro.deckbuilder.effects import run as run_effects
+from tcgnecro.deckbuilder.effects.loader import load_table
 from tcgnecro.deckbuilder.model import Deck, DeckCard, Pool
 from tcgnecro.deckbuilder.simulate import (Cell, SimChart, SimNotes, SimReport, SimSection, SimSetting,
                                           SimStats, SimTable, band, pct)
 from tcgnecro.games import custom
+from tcgnecro.games.ahlcg import sim_convert, sim_handlers  # noqa: F401  (handlers register themselves)
+from tcgnecro.games.ahlcg.sim_vocab import TOKENS, VOCAB
 
 HERE = Path(__file__).parent
 SKILLS = ("willpower", "intellect", "combat", "agility")
@@ -88,206 +94,50 @@ COMMIT_LABELS = {"p50": "Until a 50% chance of passing", "p75": "Until a 75% cha
 WEIGHTS = {"clues": 1.0, "damage": 1.0, "evades": 1.0, "resources": 0.3, "draw": 0.5, "actions": 0.8}
 
 # ----- effects data ------------------------------------------------------------------
+#
+# Effects are data in the card effects engine's format (deckbuilder/effects):
+# abilities with when / if / cost / do. sim_vocab.py has Arkham's triggers,
+# costs and effects; this module fires the triggers and applies the effects.
 
-RESULT_KEYS = {"clues", "damage", "draw", "resources", "actions", "heal", "heal_damage", "heal_horror",
-               "take_damage", "take_horror"}
-EFFECT_KEYS = {
-    "name", "note", "commit", "commit_only", "skill_bonus", "action_bonus", "uses", "abilities", "pump",
-    "reactions", "turn_start", "extra_actions", "enter", "hand_size", "slots", "opening_play", "if_controls",
-    "play", "test", "trigger", "rescue", "failed", "passed", "after_play", "cost", "icons_from", "icons_when",
-    "icons_traits", "token_bonus", "refill", "if_hand", "opening_hand", "start_resources", "play_actions",
-    "discard_end", "cancel", "cancel_gain", "cancel_if_lethal", "commit_if", "icons_damage", "self_heal",
-    "health_bonus", "sanity_bonus",
-}
-ABILITY_KEYS = {
-    "action", "skill", "base", "add_skill", "bonus", "actions", "use", "exhaust", "discard", "discard_on",
-    "success", "better", "instead", "damage_by_margin", "retry", "end_turn_on", "return_by", "return_on_fail",
-    "auto", "defeat", "ready_on_fail", "keep_by", "use_unless_by", "discard_end", "horror_on", "damage_on",
-    "fast", "pay",
-}
-PUMP_KEYS = {"skills", "when", "cost", "value", "value_when", "min_hand", "free", "use", "max", "exhaust", "own",
-             "traits", "value_traits"}
-REACTION_KEYS = {"after", "when", "by", "exhaust", "tokens", "use", "cancel"} | RESULT_KEYS
-REACTION_AFTER = ("success", "fail", "token", "attack", "attacked", "hurt")
-COMMIT_KEYS = {"when", "success", "better", "fail", "return_by", "return_on_fail"}
-WHEN = {"investigate", "fight", "evade", "treachery", "any"}
-TRIGGERS = (None, "defeat", "fail", "failed", "passed", "damaged", "attack", "attacked", "treachery")
-TOKENS = set(SYMBOLS) | {"auto_fail", "elder_sign"}
+GAINS = ("resources", "draw", "clues", "damage", "actions", "heal", "take")
+HAND_TRIGGERS = ("play", "action", "enemy_defeated", "would_fail", "after_test", "would_take_damage",
+                 "enemy_attack", "attacked", "treachery")
 
 
-def _token_ok(t) -> bool:
-    """A token name in effects: a symbol, or a number token as the bag names
-    it ("1" for +1, "0", "-2")."""
-    return t in TOKENS or (isinstance(t, str) and re.fullmatch(r"-?\d+", t) is not None)
+def check_entry(code: str, e) -> list[str]:
+    """Problems with one card's effects entry (old-format entries are
+    converted first, as when they load)."""
+    if isinstance(e, dict) and sim_convert.is_old(e):
+        try:
+            e = sim_convert.convert(e)
+        except ValueError as x:
+            return [f"{code} ({e.get('name', '?')}): {x}"]
+    return compile_entry(VOCAB, code, e)[1]
 
 
-def _check_result(where: str, value, better: bool = False) -> list[str]:
-    if not isinstance(value, dict):
-        return [f"{where} should be an object"]
-    allowed = RESULT_KEYS | ({"by"} if better else set())
-    out = [f"{where}: unknown key '{k}'" for k in value if k not in allowed]
-    out += [f"{where}.{k} should be a number" for k, v in value.items()
-            if k in allowed and not isinstance(v, (int, float))]
-    if better and "by" not in value:
-        out.append(f"{where} needs 'by'")
-    return out
-
-
-def _check_ability(where: str, a) -> list[str]:
-    if not isinstance(a, dict):
-        return [f"{where} should be an object"]
-    out = [f"{where}: unknown key '{k}'" for k in a if k not in ABILITY_KEYS]
-    if a.get("action") not in ("investigate", "fight", "evade", "resources", "heal"):
-        out.append(f"{where}: 'action' should be investigate, fight, evade, resources or heal")
-    skills = a.get("skill", [])
-    for s in skills if isinstance(skills, list) else [skills]:
-        if s not in SKILLS:
-            out.append(f"{where}: unknown skill '{s}'")
-    if a.get("add_skill") is not None and a["add_skill"] not in SKILLS:
-        out.append(f"{where}: unknown skill '{a['add_skill']}'")
-    for key in ("success",):
-        if key in a:
-            out += _check_result(f"{where}.{key}", a[key])
-    if "better" in a:
-        out += _check_result(f"{where}.better", a["better"], better=True)
-    if "pay" in a:
-        out += _check_result(f"{where}.pay", a["pay"])
-    for t in a.get("discard_on", []) + a.get("end_turn_on", []) + a.get("horror_on", []) + a.get("damage_on", []):
-        if not _token_ok(t):
-            out.append(f"{where}: unknown token '{t}'")
-    return out
+def entry(raw: dict, code: str = "test") -> Entry:
+    """One effects entry compiled (old-format entries converted first); for
+    tests and tools. Raises ValueError if it has problems."""
+    if isinstance(raw, dict) and sim_convert.is_old(raw):
+        raw = sim_convert.convert(raw)
+    e, problems = compile_entry(VOCAB, code, {"name": code, **raw})
+    if problems:
+        raise ValueError("; ".join(problems))
+    return e
 
 
 def check_effects(effects: dict) -> list[str]:
     """Problems with an effects table, one message per problem (empty: fine)."""
-    return [m for code, e in effects.items() for m in check_entry(code, e)]
+    return [m for code, e in effects.items() if not code.startswith("_") for m in check_entry(code, e)]
 
 
-def check_entry(code: str, e) -> list[str]:
-    """Problems with one card's effects entry."""
-    problems = []
-    where = f"{code} ({e.get('name', '?')})" if isinstance(e, dict) else code
-    if not isinstance(e, dict):
-        return [f"{where}: should be an object"]
-    problems += [f"{where}: unknown key '{k}'" for k in e if k not in EFFECT_KEYS]
-    for skill_map_key in ("skill_bonus",):
-        for s in e.get(skill_map_key, {}):
-            if s not in SKILLS:
-                problems.append(f"{where}: unknown skill '{s}' in {skill_map_key}")
-    for when, bonus in e.get("action_bonus", {}).items():
-        if when not in WHEN:
-            problems.append(f"{where}: action_bonus for unknown '{when}'")
-        problems += [f"{where}: unknown skill '{s}' in action_bonus" for s in bonus if s not in SKILLS]
-    for i, a in enumerate(e.get("abilities", [])):
-        problems += _check_ability(f"{where} ability {i + 1}", a)
-    if "test" in e:
-        problems += _check_ability(f"{where} test", e["test"])
-    if "pump" in e:
-        p = e["pump"]
-        problems += [f"{where} pump: unknown key '{k}'" for k in p if k not in PUMP_KEYS]
-        problems += [f"{where} pump: unknown skill '{s}'" for s in p.get("skills", []) if s not in SKILLS]
-        vt = p.get("value_traits")
-        if vt is not None and (not isinstance(vt, dict) or set(vt) != {"traits", "value"}):
-            problems.append(f"{where} pump: 'value_traits' should be {{\"traits\": [...], \"value\": N}}")
-    for i, r in enumerate(e.get("reactions", [])):
-        problems += [f"{where} reaction {i + 1}: unknown key '{k}'" for k in r if k not in REACTION_KEYS]
-        if r.get("after") not in REACTION_AFTER:
-            problems.append(f"{where} reaction {i + 1}: 'after' should be one of {', '.join(REACTION_AFTER)}")
-        if r.get("after") == "token" and not r.get("tokens"):
-            problems.append(f"{where} reaction {i + 1}: 'after': 'token' needs 'tokens'")
-        problems += [f"{where} reaction {i + 1}: unknown token '{t}'" for t in r.get("tokens", []) if not _token_ok(t)]
-        if r.get("when", "any") not in WHEN:
-            problems.append(f"{where} reaction {i + 1}: unknown 'when'")
-    if "commit" in e:
-        c = e["commit"]
-        problems += [f"{where} commit: unknown key '{k}'" for k in c if k not in COMMIT_KEYS]
-        for key in ("success", "fail"):
-            if key in c:
-                problems += _check_result(f"{where} commit.{key}", c[key])
-        if "better" in c:
-            problems += _check_result(f"{where} commit.better", c["better"], better=True)
-        if c.get("when", "any") not in WHEN:
-            problems.append(f"{where} commit: unknown 'when'")
-    for key in ("play", "enter", "turn_start"):
-        if key in e:
-            problems += _check_result(f"{where} {key}", e[key])
-    if "after_play" in e:
-        ap = dict(e["after_play"]) if isinstance(e["after_play"], dict) else None
-        if ap is None or not ap.pop("traits", None):
-            problems.append(f"{where} after_play: needs 'traits'")
-        else:
-            problems += _check_result(f"{where} after_play", ap)
-    if e.get("trigger") not in TRIGGERS:
-        problems.append(f"{where}: 'trigger' should be defeat, fail, failed or passed")
-    for key in ("failed", "passed"):
-        if key in e:
-            cond = e[key]
-            if not isinstance(cond, dict) or set(cond) - {"when", "by"} or cond.get("when", "any") not in WHEN:
-                problems.append(f"{where} {key}: should be {{\"when\": ..., \"by\": N}}")
-            if e.get("trigger") != key:
-                problems.append(f"{where}: '{key}' needs \"trigger\": \"{key}\"")
-    for target, source in e.get("icons_from", {}).items():
-        if target not in SKILLS + ("wild",) or (source not in SKILLS and source != "lowest_other"):
-            problems.append(f"{where} icons_from: '{target}': '{source}' isn't a skill (or lowest_other)")
-    for when in e.get("icons_when", {}):
-        if when not in WHEN:
-            problems.append(f"{where} icons_when: unknown '{when}'")
-    it = e.get("icons_traits")
-    if it is not None and (not isinstance(it, dict) or set(it) != {"traits", "wild"}):
-        problems.append(f"{where} icons_traits: should be {{\"traits\": [...], \"wild\": N}}")
-    tb = e.get("token_bonus")
-    if tb is not None:
-        if not isinstance(tb, dict) or set(tb) != {"tokens", "value"}:
-            problems.append(f"{where} token_bonus: should be {{\"tokens\": [...], \"value\": N}}")
-        else:
-            problems += [f"{where} token_bonus: unknown token '{t}'" for t in tb["tokens"] if not _token_ok(t)]
-    ci = e.get("commit_if")
-    if ci is not None and (not isinstance(ci, dict) or not ci or set(ci) - {"sanity_left", "health_left"}):
-        problems.append(f"{where} commit_if: should be {{\"sanity_left\": N}} or {{\"health_left\": N}}")
-    sh = e.get("self_heal")
-    if sh is not None and (not isinstance(sh, dict) or set(sh) - {"damage", "horror", "either"}):
-        problems.append(f"{where} self_heal: should be {{\"damage\": N, \"horror\": N, \"either\": N}}")
-    if e.get("cancel_gain") not in (None, "resources"):
-        problems.append(f"{where}: 'cancel_gain' can only be resources")
-    for key in ("cost", "if_hand", "opening_hand", "start_resources", "play_actions", "cancel", "icons_damage",
-                "health_bonus", "sanity_bonus"):
-        if key in e and not isinstance(e[key], int):
-            problems.append(f"{where}: '{key}' should be a whole number")
-    if e.get("commit_only", "any") not in WHEN:
-        problems.append(f"{where}: unknown commit_only")
-    return problems
-
-
-def load_effects() -> tuple[dict[str, dict], list[str]]:
-    """The effects table: the bundled sim_effects.json with the server's
-    data/custom/ahlcg/sim_effects.json laid over it (an entry there replaces
-    the bundled one; null removes it). Returns (effects, warnings); entries
-    with problems are left out and reported."""
-    warnings = []
-    effects = {k: v for k, v in json.loads((HERE / "sim_effects.json").read_text()).items()
-               if not k.startswith("_")}
-    path = custom.custom_dir("ahlcg") / "sim_effects.json"
-    if path.exists():
-        try:
-            extra = json.loads(path.read_text())
-            if not isinstance(extra, dict):
-                raise ValueError("should be a JSON object keyed by card code")
-        except (OSError, ValueError) as e:
-            warnings.append(f"{path.name}: not used ({e})")
-            extra = {}
-        for code, entry in extra.items():
-            if code.startswith("_"):
-                continue
-            if entry is None:
-                effects.pop(code, None)
-            else:
-                effects[code] = entry
-    for code in list(effects):
-        bad = check_entry(code, effects[code])
-        if bad:
-            del effects[code]
-            warnings += [f"Card effect skipped: {m}" for m in bad]
-    return effects, warnings
+def load_effects() -> tuple[dict[str, Entry], list[str]]:
+    """The effects table, compiled: the bundled sim_effects.json with the
+    server's data/custom/ahlcg/sim_effects.json laid over it (an entry there
+    replaces the bundled one; null removes it). Returns (effects, warnings);
+    entries with problems are left out and reported."""
+    return load_table(VOCAB, HERE / "sim_effects.json", custom.custom_dir("ahlcg") / "sim_effects.json",
+                      upgrade=sim_convert.upgrade)
 
 
 @functools.cache
@@ -314,6 +164,34 @@ def parse_tokens(text: str) -> tuple[list, list[str]]:
     return out, problems
 
 
+class TestInfo:
+    """What expressions see as `test`: the test being made or just made."""
+
+    __slots__ = ("kind", "skill", "passed", "margin", "source", "traits", "token")
+
+    def __init__(self, kind=None, skill=None, passed=None, margin=None, source=None, traits=None, token=None):
+        self.kind, self.skill, self.passed, self.margin = kind, skill, passed, margin
+        self.source, self.traits, self.token = source, traits if traits is not None else set(), token
+
+
+def _do_summary(effects: list) -> dict:
+    """What a `do` list gives, as plain numbers ({"resources": 3, "heal_damage": 1...})."""
+    return summary(effects)
+
+
+def _amount(effects: list, name: str, ctx=None) -> int:
+    """The total of one effect in a `do` list (expressions evaluated)."""
+    return sum(e.amount(ctx) for e in effects if e.name == name and (e.cond is None or e.cond(ctx)))
+
+
+def _event_ability(c) -> Ability | None:
+    """The ability an event is played for (its cost is playing it)."""
+    for ab in c.fx.abilities:
+        if ab.when == "play" or ab.cost.get("play"):
+            return ab
+    return None
+
+
 # ----- cards ---------------------------------------------------------------------------
 
 
@@ -331,26 +209,75 @@ class SimCard:
     max_one: bool
     unique: bool
     permanent: bool
-    effect: dict
+    fx: Entry            # compiled effects entry (EMPTY when there is none)
     modelled: bool       # has an effects entry, or no text beyond its icons
     health: int = 0      # soak on assets
     sanity: int = 0
 
+    def __post_init__(self):
+        if not isinstance(self.fx, Entry):   # a raw entry (tests): compile it
+            self.fx = entry(self.fx, self.id) if self.fx else EMPTY
+        fx = self.fx
+        # The abilities the hot paths look at, picked out once.
+        self.constants = fx.on("constant")
+        self.pump_abilities = fx.on("during_test")
+        self.action_abilities = fx.on("action")
+        self.committed = fx.on("committed")
+        self.test_reactions = [ab for ab in fx.abilities if ab.when in ("after_test", "token_revealed")]
+        self._relevant = {}
+        self.event_ability = _event_ability(self) if self.type == "event" else None
+        self.uses = fx.fact("counters", {}).get("uses", 0)
+        pump = fx.on("during_test")
+        self.free = pump[0].get("free", 0) if pump else 0
+        # Whether the event does something when played (the mulligan keeps it).
+        ab = self.event_ability
+        self.event_gains = bool(ab) and (ab.when in ("play", "action") or any(
+            e.name in GAINS and not e.dynamic for e in ab.do))
+
     def relevant(self, action: str) -> float:
         """How much the policy wants this asset in play when its spare
         actions go to `action` (higher first)."""
-        e = self.effect
-        if e.get("extra_actions"):
+        r = self._relevant.get(action)
+        if r is None:
+            r = self._relevant[action] = self._relevance(action)
+        return r
+
+    def _relevance(self, action: str) -> float:
+        fx = self.fx
+        if fx.fact("extra_actions"):
             return 4
         skill = ACTION_SKILL[action]
-        if any(a.get("action") == action for a in e.get("abilities", [])) \
-                or e.get("skill_bonus", {}).get(skill) or e.get("action_bonus", {}).get(action) \
-                or skill in e.get("pump", {}).get("skills", []):
-            return 3
-        if e.get("turn_start") or e.get("reactions") or e.get("enter") \
-                or any(a.get("action") == "resources" for a in e.get("abilities", [])):
-            return 2
-        return 1 if e else 0.5
+        probe = Context(None, test=TestInfo(kind=action, skill=skill, source=WILD, traits=WILD))
+        for ab in fx.on("action"):
+            if ab.get("test", {}).get("action") == action:
+                return 3
+        for ab in fx.on("constant"):
+            for e in ab.do:
+                if e.name != "skill":
+                    continue
+                if e.cond is None:
+                    if e.value.get(skill):
+                        return 3
+                elif _could(e.cond, probe) and e.value:
+                    return 3
+        for ab in fx.on("during_test"):
+            if ab.cond is None or _could(ab.cond, probe.child(test=TestInfo(kind=WILD, skill=skill, source=WILD,
+                                                                             traits=WILD), hand=WILD)):
+                return 3
+        for ab in fx.abilities:
+            if ab.when in ("after_test", "token_revealed", "damage_taken", "enemy_attack", "attacked", "enter") \
+                    or (ab.when == "turn_start" and any(e.name != "heal_self" for e in ab.do)) \
+                    or (ab.when == "action" and ab.get("use_for") == "resources"):
+                return 2
+        return 1 if fx else 0.5
+
+
+def _could(cond, ctx) -> bool:
+    """Whether a condition could hold, with unknown parts wild."""
+    try:
+        return bool(cond(ctx))
+    except (KeyError, TypeError):
+        return False
 
 
 def _traits(src) -> set:
@@ -377,14 +304,14 @@ def _slots(raw: dict) -> list[str]:
 def sim_card(card: DeckCard, effects: dict) -> SimCard:
     raw = card.raw
     text = raw.get("text") or ""
-    effect = effects.get(card.id, {})
+    fx = effects.get(card.id, EMPTY)
     kind = card.get("kind")
     ctype = "weakness" if kind == "weakness" else raw.get("type_code", "other")
     if ctype not in ("asset", "event", "skill", "weakness"):
         ctype = "other"
     wild = raw.get("skill_wild") or 0
     icons = {s: (raw.get(f"skill_{s}") or 0) + wild for s in SKILLS}
-    cost = effect.get("cost", raw.get("cost"))
+    cost = fx.fact("cost", raw.get("cost"))
     return SimCard(
         id=card.id, name=card.name, title=raw.get("name", card.name), type=ctype,
         cost=cost if isinstance(cost, int) and cost > 0 else 0,
@@ -393,7 +320,7 @@ def sim_card(card: DeckCard, effects: dict) -> SimCard:
         fast=bool(re.search(r"\bFast\.", text)),
         max_one="Max 1 committed per skill test" in text,
         unique=bool(raw.get("is_unique")), permanent=bool(raw.get("permanent")),
-        effect=effect, modelled=card.id in effects or not _TRIVIAL.sub("", text),
+        fx=fx, modelled=card.id in effects or not _TRIVIAL.sub("", text),
         health=_int(raw.get("health")) if ctype == "asset" else 0,
         sanity=_int(raw.get("sanity")) if ctype == "asset" else 0,
     )
@@ -416,7 +343,7 @@ def apply_icons_from(card: SimCard, inv: Investigator) -> SimCard:
     """A copy of card whose icons follow the investigator's skills, for cards
     like Defensive Stance ("gains [combat] icons equal to your [agility]")
     and Savant ("[wild] icons equal to your lowest other skill")."""
-    rules = card.effect.get("icons_from")
+    rules = card.fx.fact("icons", {}).get("from")
     if not rules:
         return card
     icons = dict(card.icons)
@@ -429,7 +356,8 @@ def apply_icons_from(card: SimCard, inv: Investigator) -> SimCard:
                 icons[s] += inv.skills[source]
         else:
             icons[target] += inv.skills[source]
-    return SimCard(**{**card.__dict__, "icons": icons})
+    fields = {f.name: getattr(card, f.name) for f in dataclasses.fields(card)}
+    return SimCard(**{**fields, "icons": icons})
 
 
 def investigator(card: DeckCard) -> Investigator:
@@ -501,10 +429,10 @@ class InPlay:
 
     def __init__(self, card: SimCard):
         self.card = card
-        self.uses = card.effect.get("uses", 0)
+        self.uses = card.uses
         self.exhausted = False
-        self.free = card.effect.get("pump", {}).get("free", 0)
-        self.discard_end = bool(card.effect.get("discard_end"))   # discard at the end of the round
+        self.free = card.free
+        self.discard_end = bool(card.fx.fact("discard_end"))   # discard at the end of the round
         self.damage = self.horror = 0
 
 
@@ -540,6 +468,47 @@ class Stats:
         self.lost_assets = Counter()   # assets defeated by damage or horror
 
 
+class RunContext(Context):
+    """What expressions in effects read during a game: the trigger's details
+    (vars), then the run's state. `uses` and `exhausted` are the card's own."""
+
+    __slots__ = ("run",)
+
+    def __init__(self, run, vars: dict):
+        self.vars = vars
+        self.lookup = None
+        self.run = run
+
+    def get(self, name: str):
+        v = self.vars
+        if name in v:
+            return v[name]
+        r = self.run
+        if name == "hand":
+            return len(r.hand)
+        if name == "resources":
+            return r.resources
+        if name == "damage":
+            return r.damage
+        if name == "horror":
+            return r.horror
+        if name == "health_left":
+            return r.health_left()
+        if name == "sanity_left":
+            return r.sanity_left()
+        if name == "run":
+            return r
+        me = v.get("self")
+        if name == "uses":
+            return me.uses if isinstance(me, InPlay) else 0
+        if name == "exhausted":
+            return me.exhausted if isinstance(me, InPlay) else False
+        return None
+
+    def child(self, **vars):
+        return RunContext(self.run, {**self.vars, **vars})
+
+
 class Run:
     """One game. Methods follow the order of a round."""
 
@@ -550,7 +519,7 @@ class Run:
         self.hand: list[SimCard] = []
         self.discard: list[SimCard] = []
         self.play = [InPlay(c) for c in setup.cards if c.permanent]
-        self.resources = 5 + sum(ip.card.effect.get("start_resources", 0) for ip in self.play)
+        self.resources = 5 + sum(ip.card.fx.fact("start_resources", 0) for ip in self.play)
         self.round = 0
         self.pending = 0           # actions owed to weaknesses
         self.bonus_actions = 0
@@ -565,14 +534,124 @@ class Run:
         self.reshuffled = False
         self.first_asset: dict[str, int] = {}
         self.first_weakness: dict[str, int] = {}
+        self.lasting = LastingEffects()
+        self._handlers = any(c.fx.handler is not None for c in setup.cards)
         self._slots = None         # _slot_state cache
         self._mods = None          # token_mods cache
+
+    # ----- effects ------------------------------------------------------------
+
+    def ctx(self, me=None, **vars) -> RunContext:
+        vars["self"] = me
+        return RunContext(self, vars)
+
+    def apply(self, effect, value, ctx):
+        """Carry out one effect (core.run calls this for each one in a `do`
+        list). Effects that only mean something at one moment (boost, rescue,
+        cancel...) are read there and do nothing here."""
+        name = effect.name
+        if name == "resources":
+            if value:
+                self.resources = max(0, self.resources + value)
+        elif name == "draw":
+            if value:
+                self.draw(value)
+        elif name == "clues":
+            if value and self.s.action == "investigate":
+                self.progress += value
+        elif name == "damage":
+            if value:
+                self.deal(value)
+        elif name == "actions":
+            if value:
+                self.bonus_actions += value
+        elif name == "heal":
+            self.heal(value.get("damage", 0), value.get("horror", 0), value.get("either", 0))
+        elif name == "take":
+            self.hurt(value.get("damage", 0), value.get("horror", 0))
+        elif name == "end_turn":
+            self.end_turn = self.end_turn or bool(value)
+        elif name == "refill":
+            me = ctx.get("self") if ctx is not None else None
+            if isinstance(me, InPlay):
+                me.uses = max(me.uses, me.card.uses)
+        elif name == "heal_self":
+            me = ctx.get("self") if ctx is not None else None
+            if isinstance(me, InPlay):
+                me.damage = max(0, me.damage - value.get("damage", 0))
+                me.horror = max(0, me.horror - value.get("horror", 0))
+                for _ in range(value.get("either", 0)):
+                    if me.damage and (not me.horror or me.card.health - me.damage <= me.card.sanity - me.horror):
+                        me.damage -= 1
+                    elif me.horror:
+                        me.horror -= 1
+        elif name == "return_to_hand":
+            if ctx is not None and value:
+                ctx["returned"] = True
+        return None
+
+    def choose_target(self, spec, ctx):
+        return spec
+
+    def do(self, effects: list, ctx=None, me=None):
+        """Carry out a `do` list (see core.run)."""
+        if not effects:
+            return ctx
+        if ctx is None:
+            ctx = self.ctx(me)
+        return run_effects(effects, ctx, self)
+
+    def can_pay(self, ab: Ability, ip: "InPlay | None") -> bool:
+        cost = ab.cost
+        if not cost:
+            return True
+        if cost.get("exhaust") and (ip is None or ip.exhausted):
+            return False
+        if cost.get("use") and (ip is None or ip.uses < cost["use"]):
+            return False
+        if cost.get("resources") and self.resources < cost["resources"]:
+            return False
+        return True
+
+    def pay(self, ab: Ability, ip: "InPlay | None"):
+        cost = ab.cost
+        if not cost:
+            return
+        if ip is not None:
+            ip.uses -= cost.get("use", 0)
+            ip.exhausted = ip.exhausted or bool(cost.get("exhaust"))
+        if cost.get("resources"):
+            self.resources -= cost["resources"]
+
+    def handle(self, when: str, cards, ctx=None):
+        """Call the handlers of these cards (InPlay or SimCard) for `when`.
+        Handlers are Python functions for cards data can't express, registered
+        in sim_handlers.py; they get (run, card, when, ctx)."""
+        for x in cards:
+            fn = (x.card if isinstance(x, InPlay) else x).fx.handler
+            if fn is not None:
+                fn(self, x, when, ctx if ctx is not None else self.ctx(x))
+
+    def _hand_event(self, when: str, ctx=None, extra=None) -> tuple:
+        """The first event in hand that can be played for `when` now:
+        (card, ability), or (None, None). `extra(card, ability)` adds the
+        site's own test."""
+        for c in self.hand:
+            ab = c.event_ability
+            if ab is None or ab.when != when or c.cost > self.resources:
+                continue
+            if ab.cond is not None and not ab.cond(ctx if ctx is not None else self.ctx()):
+                continue
+            if extra is not None and not extra(c, ab):
+                continue
+            return c, ab
+        return None, None
 
     # ----- setup --------------------------------------------------------------
 
     def opening(self):
         aside = []
-        self._draw_opening(5 + sum(ip.card.effect.get("opening_hand", 0) for ip in self.play), aside)
+        self._draw_opening(5 + sum(ip.card.fx.fact("opening_hand", 0) for ip in self.play), aside)
         if self.s.mulligan:
             out = [c for c in self.hand if not self._keep(c)]
             for c in out:
@@ -582,7 +661,7 @@ class Run:
         self.deck += aside
         self.rng.shuffle(self.deck)
         for c in list(self.hand):
-            if c.effect.get("opening_play") and c.type == "asset" and self._placeable(c) is not None:
+            if c.fx.fact("opening_play") and c.type == "asset" and self._placeable(c) is not None:
                 self.hand.remove(c)
                 self._enter(c)
 
@@ -598,7 +677,7 @@ class Run:
     def _keep(self, c: SimCard) -> bool:
         if c.type == "asset":
             return c.cost <= 4
-        if c.type == "event" and ("play" in c.effect or "test" in c.effect):
+        if c.type == "event" and c.event_gains:
             return True
         return c.icons[ACTION_SKILL[self.s.action]] > 0
 
@@ -622,32 +701,28 @@ class Run:
             else:
                 self.hand.append(c)
 
-    def gain(self, result: dict, margin: int | None = None):
-        """Apply a result {clues, damage, draw, resources, actions}."""
-        if not result:
-            return
-        if result.get("resources"):
-            self.resources = max(0, self.resources + result["resources"])
-        if result.get("draw"):
-            self.draw(result["draw"])
-        if result.get("clues") and self.s.action == "investigate":
-            self.progress += result["clues"]
-        if result.get("damage"):
-            self.deal(result["damage"])
-        if result.get("actions"):
-            self.bonus_actions += result["actions"]
-        if result.get("heal") or result.get("heal_damage") or result.get("heal_horror"):
-            self.heal(result.get("heal_damage", 0), result.get("heal_horror", 0), result.get("heal", 0))
-        if result.get("take_damage") or result.get("take_horror"):
-            self.hurt(result.get("take_damage", 0), result.get("take_horror", 0))
-
     # ----- damage and horror ----------------------------------------------------
 
+    def _constant(self, name: str) -> int:
+        """The total of a constant effect (health, sanity) from cards in play."""
+        total = 0
+        for ip in self.play:
+            for ab in ip.card.constants:
+                for e in ab.do:
+                    if e.name == name:
+                        if ab.cond is None and e.cond is None and not e.dynamic:
+                            total += e.value
+                        else:
+                            ctx = self.ctx(ip)
+                            if ab.ok(ctx) and (e.cond is None or e.cond(ctx)):
+                                total += e.amount(ctx)
+        return total
+
     def health_left(self) -> int:
-        return self.s.inv.health + sum(ip.card.effect.get("health_bonus", 0) for ip in self.play) - self.damage
+        return self.s.inv.health + self._constant("health") - self.damage
 
     def sanity_left(self) -> int:
-        return self.s.inv.sanity + sum(ip.card.effect.get("sanity_bonus", 0) for ip in self.play) - self.horror
+        return self.s.inv.sanity + self._constant("sanity") - self.horror
 
     def heal(self, damage: int = 0, horror: int = 0, either: int = 0):
         """Heal the investigator; `either` goes to whichever is closer to
@@ -669,20 +744,18 @@ class Run:
         if self.defeated or damage + horror <= 0:
             return
         lethal = damage >= self.health_left() or horror >= self.sanity_left()
-        for c in list(self.hand):   # "when you are dealt damage and/or horror"
-            if c.effect.get("trigger") != "damaged" or c.cost > self.resources:
-                continue
-            if (damage + horror < 2 or c.effect.get("cancel_if_lethal")) and not lethal:
-                continue
-            n = min(damage + horror, c.effect.get("cancel", 0))
+        ctx = self.ctx(damage=damage, horror=horror, lethal=lethal, cancelled=0)
+        # "When you are dealt damage and/or horror": cancel big or lethal hits.
+        c, ab = self._hand_event("would_take_damage", ctx,
+                                 lambda c, ab: damage + horror >= 2 or lethal)
+        if c is not None:
+            n = min(damage + horror, _amount(ab.do, "cancel", ctx))
             off_h = min(horror, n) if self.sanity_left() <= self.health_left() else max(0, n - damage)
             off_d = n - off_h
             damage, horror = damage - off_d, horror - off_h
             self.stats.cancelled += n
-            self._play_event(c, free_action=True)
-            if c.effect.get("cancel_gain") == "resources":
-                self.resources += n
-            break
+            ctx["cancelled"] = n
+            self._play_event(c, ab, ctx)
         for kind, amount in (("damage", damage), ("horror", horror)):
             for _ in range(amount):
                 ip = self._soak(kind)
@@ -699,18 +772,19 @@ class Run:
                     self._changed()
         if damage + horror > 0:
             for ip in list(self.play):   # Jim Culver, Bandages: "after you take damage and/or horror"
-                for r in ip.card.effect.get("reactions", []):
-                    if r["after"] != "hurt" or ip not in self.play or ip.uses < r.get("use", 0) \
-                            or (r.get("exhaust") and ip.exhausted):
+                for ab in ip.card.fx.on("damage_taken"):
+                    if ip not in self.play or not self.can_pay(ab, ip):
                         continue
-                    ip.uses -= r.get("use", 0)
-                    ip.exhausted = ip.exhausted or bool(r.get("exhaust"))
-                    self.gain(r)
+                    rctx = self.ctx(ip)
+                    if not ab.ok(rctx):
+                        continue
+                    self.pay(ab, ip)
+                    self.do(ab.do, rctx)
         if attack and damage + horror > 0:
-            for c in self.hand:   # Lesson Learned: "after you take damage from an enemy attack"
-                if c.effect.get("trigger") == "attacked" and c.cost <= self.resources:
-                    self._play_event(c, free_action=True)
-                    break
+            # Lesson Learned: "after you take damage from an enemy attack"
+            c, ab = self._hand_event("attacked")
+            if c is not None:
+                self._play_event(c, ab)
         if self.health_left() <= 0 or self.sanity_left() <= 0:
             self.defeated = self.round or 1
 
@@ -736,26 +810,31 @@ class Run:
         """One enemy attack: cancel it if a card can, else take its damage
         and horror."""
         self.stats.attacks += 1
-        for c in self.hand:   # Dodge, Infighting, On the Lam
-            if c.effect.get("trigger") == "attack" and c.cost <= self.resources:
-                self._play_event(c, free_action=True)
-                self.stats.cancelled += 1
-                return
+        c, ab = self._hand_event("enemy_attack")   # Dodge, Infighting, On the Lam
+        if c is not None:
+            self._play_event(c, ab)
+            self.stats.cancelled += 1
+            return
         for ip in self.play:   # Suggestion
-            for r in ip.card.effect.get("reactions", []):
-                if r["after"] == "attack" and r.get("cancel") and ip.uses >= r.get("use", 0) \
-                        and not (r.get("exhaust") and ip.exhausted):
-                    ip.uses -= r.get("use", 0)
-                    ip.exhausted = ip.exhausted or bool(r.get("exhaust"))
+            for ab in ip.card.fx.on("enemy_attack"):
+                if self.can_pay(ab, ip):
+                    rctx = self.ctx(ip)
+                    if not ab.ok(rctx):
+                        continue
+                    self.pay(ab, ip)
+                    self.do(ab.do, rctx)
                     self.stats.cancelled += 1
                     return
         damage, horror = self.s.attack
         self.hurt(damage, horror, attack=True)
         for ip in list(self.play):   # Guard Dog
-            for r in ip.card.effect.get("reactions", []):
-                if r["after"] == "attacked" and ip in self.play and not (r.get("exhaust") and ip.exhausted):
-                    ip.exhausted = ip.exhausted or bool(r.get("exhaust"))
-                    self.gain(r)
+            for ab in ip.card.fx.on("attacked"):
+                if ip in self.play and self.can_pay(ab, ip):
+                    rctx = self.ctx(ip)
+                    if not ab.ok(rctx):
+                        continue
+                    self.pay(ab, ip)
+                    self.do(ab.do, rctx)
 
     def deal(self, n: int):
         if self.s.action == "fight":
@@ -765,10 +844,9 @@ class Run:
             self.enemy_damage = 0
             self.defeats += 1
             self.handled += 1
-            for c in self.hand:   # Evidence! and friends
-                if c.effect.get("trigger") == "defeat" and c.cost <= self.resources:
-                    self._play_event(c, free_action=True)
-                    break
+            c, ab = self._hand_event("enemy_defeated")   # Evidence! and friends
+            if c is not None:
+                self._play_event(c, ab)
 
     # ----- cards in play ------------------------------------------------------
 
@@ -782,10 +860,11 @@ class Run:
         if self._mods is None:
             extra = Counter()
             for ip in self.play:
-                tb = ip.card.effect.get("token_bonus")
-                if tb:
-                    for t in tb["tokens"]:
-                        extra[t] += tb["value"]
+                for ab in ip.card.constants:
+                    for e in ab.do:
+                        if e.name == "token" and (ab.cond is None or ab.ok(self.ctx(ip))):
+                            for t in e.value["tokens"]:
+                                extra[t] += e.value["value"]
             self._mods = tuple(sorted(extra.items()))
         return self._mods
 
@@ -796,32 +875,35 @@ class Run:
         """c's icons for `skill` on a test of kind `key` (investigate, fight,
         evade, treachery), counting icons that depend on the test."""
         n = c.icons[skill]
-        e = c.effect
-        if not e:
+        rules = c.fx.facts.get("icons") if c.fx else None
+        if not rules:
             return n
-        when = e.get("icons_when")
+        when = rules.get("when")
         if when:
             n += when.get(key, 0) + when.get("any", 0)
-        it = e.get("icons_traits")
+        it = rules.get("traits")
         if it and _traits(src) & set(it["traits"]):
             n += it["wild"]
-        if e.get("icons_damage"):   # Rough: [wild] for every 2 damage on you
-            n += -(-self.damage // e["icons_damage"])
+        if rules.get("per_damage"):   # Rough: [wild] for every 2 damage on you
+            n += -(-self.damage // rules["per_damage"])
         return n
 
     def _after_play(self, c: SimCard):
         """'After you play a Spell card' (Heirloom of Hyperborea)."""
         for ip in self.play:
-            ap = ip.card.effect.get("after_play")
-            if ap and ip.card is not c and c.traits & set(ap["traits"]):
-                self.gain({k: v for k, v in ap.items() if k != "traits"})
+            for ab in ip.card.fx.on("card_played"):
+                if ip.card is c:
+                    continue
+                ctx = self.ctx(ip, played=c)
+                if ab.ok(ctx):
+                    self.do(ab.do, ctx)
 
     def _slot_state(self) -> tuple[dict, dict]:
         """(capacity, used) per slot, cached until the cards in play change."""
         if self._slots is None:
             cap, used = dict(BASE_SLOTS), {}
             for ip in self.play:
-                for slot, n in ip.card.effect.get("slots", {}).items():
+                for slot, n in ip.card.fx.fact("slots", {}).items():
                     cap[slot] = cap.get(slot, 0) + n
                 for slot in ip.card.slots:
                     used[slot] = used.get(slot, 0) + 1
@@ -842,7 +924,7 @@ class Run:
             if short <= 0:
                 continue
             # Make room by discarding assets that have run out of uses.
-            empty = [ip for ip in self.play if slot in ip.card.slots and ip.card.effect.get("uses")
+            empty = [ip for ip in self.play if slot in ip.card.slots and ip.card.uses
                      and ip.uses <= 0 and ip not in drop]
             for ip in empty:
                 if short <= 0:
@@ -854,28 +936,36 @@ class Run:
         return drop
 
     def _enter(self, c: SimCard):
-        self.play.append(InPlay(c))
+        ip = InPlay(c)
+        self.play.append(ip)
         self._changed()
         self.first_asset.setdefault(c.name, self.round)
-        self.gain(c.effect.get("enter", {}))
-
-    def _controls(self, traits: list, besides: InPlay) -> bool:
-        return any(ip is not besides and ip.card.traits & set(traits) for ip in self.play)
+        for ab in c.fx.on("enter"):
+            ctx = self.ctx(ip)
+            if ab.ok(ctx):
+                self.do(ab.do, ctx)
+        if c.fx.handler is not None:
+            self.handle("enter", [ip])
 
     def skill_value(self, skill: str, action: str | None) -> int:
         """Base skill plus constant bonuses from cards in play."""
         v = self.s.inv.skills[skill]
-        key = action or "treachery"
+        ctx = None
         for ip in self.play:
-            e = ip.card.effect
-            if not e:
+            abilities = ip.card.constants
+            if not abilities:
                 continue
-            if e.get("if_controls") and not self._controls(e["if_controls"], ip):
-                continue
-            if e.get("if_hand") and len(self.hand) < e["if_hand"]:
-                continue
-            v += e.get("skill_bonus", {}).get(skill, 0)
-            v += e.get("action_bonus", {}).get(key, {}).get(skill, 0)
+            for ab in abilities:
+                if not ab.plain:
+                    if ctx is None:
+                        ctx = self.ctx(test=TestInfo(kind=action or "treachery", skill=skill))
+                    ctx.vars["self"] = ip
+                    if not ab.ok(ctx):
+                        continue
+                for e in ab.do:
+                    if e.name != "skill" or (e.cond is not None and not e.cond(ctx)):
+                        continue
+                    v += (resolve(e.value, ctx) if e.dynamic else e.value).get(skill, 0)
         return v
 
     # ----- choosing how to take an action ----------------------------------------
@@ -885,60 +975,65 @@ class Run:
         in play, and test events in hand. Each is a dict with the skill used,
         its value before commits, and what it costs and gives."""
         skill = ACTION_SKILL[action]
-        out = [{"value": self.skill_value(skill, action), "skill": skill, "ability": {}}]
+        out = [{"value": self.skill_value(skill, action), "skill": skill, "ability": None, "test": {}}]
         for ip in self.play:
-            for a in ip.card.effect.get("abilities", []):
-                if a["action"] != action or a.get("actions", 1) > actions_left:
+            for ab in ip.card.action_abilities:
+                t = ab.fields.get("test")
+                if not t or t["action"] != action or ab.cost.get("actions", 1) > actions_left:
                     continue
-                if a.get("exhaust") and ip.exhausted:
+                if ab.cost.get("exhaust") and ip.exhausted:
                     continue
-                if a.get("use") and ip.uses < a["use"]:
+                if ab.cost.get("use") and ip.uses < ab.cost["use"]:
                     continue
-                out.append(self._method(a, action, source=ip))
+                out.append(self._method(ab, action, source=ip))
         for c in self.hand:
-            t = c.effect.get("test")
-            if t and t["action"] == action and c.cost <= self.resources + c.effect.get("play", {}).get("resources", 0):
-                out.append(self._method(t, action, event=c))
+            ab = c.event_ability
+            if ab is None or ab.when != "action":
+                continue
+            t = ab.get("test")
+            if t and t["action"] == action and c.cost <= self.resources + _do_summary(ab.do).get("resources", 0):
+                out.append(self._method(ab, action, event=c))
         return out
 
-    def _method(self, a: dict, action: str, source: InPlay | None = None, event: SimCard | None = None) -> dict:
-        skills = a.get("skill", ACTION_SKILL[action])
+    def _method(self, ab: Ability, action: str, source: InPlay | None = None, event: SimCard | None = None) -> dict:
+        t = ab.get("test")
+        skills = t.get("skill", ACTION_SKILL[action])
         best = None
         for skill in skills if isinstance(skills, list) else [skills]:
             v = self.skill_value(skill, action)
-            if "base" in a:
-                v += a["base"] - self.s.inv.skills[skill]
+            if "base" in t:
+                v += t["base"] - self.s.inv.skills[skill]
             if best is None or v > best[0]:
                 best = (v, skill)
         value, skill = best
-        if a.get("add_skill"):
-            value += self.s.inv.skills[a["add_skill"]]
-        value += a.get("bonus", 0)
-        if a.get("auto"):
+        if t.get("add_skill"):
+            value += self.s.inv.skills[t["add_skill"]]
+        value += t.get("bonus", 0)
+        if t.get("auto"):
             value = AUTO
-        return {"value": value, "skill": skill, "ability": a, "source": source, "event": event}
+        return {"value": value, "skill": skill, "ability": ab, "test": t, "source": source, "event": event}
 
     def _score(self, m: dict, action: str, difficulty: int) -> float:
-        a = m["ability"]
-        p = 1.0 if a.get("auto") else self.chance(m["value"] - difficulty)
-        reward = 0.0 if a.get("instead") or a.get("damage_by_margin") else 1.0
-        if a.get("damage_by_margin"):
+        t, ab = m["test"], m["ability"]
+        p = 1.0 if t.get("auto") else self.chance(m["value"] - difficulty)
+        reward = 0.0 if t.get("instead") or t.get("damage_by_margin") else 1.0
+        if t.get("damage_by_margin"):
             reward += 2
-        if a.get("defeat") and action == "fight":
+        if t.get("defeat") and action == "fight":
             reward += max(1, self.s.enemy_health - self.enemy_damage)
-        for k, v in a.get("success", {}).items():
+        for k, v in _do_summary(t.get("success", [])).items():
             if k == "clues" and action != "investigate" or k == "damage" and action != "fight":
                 continue
             w = WEIGHTS.get(k, 0) * (2 if k == "resources" and self.resources < 2 else 1)
             reward += w * v
-        if "better" in a:
-            reward += 0.3 * sum(WEIGHTS.get(k, 0) * v for k, v in a["better"].items() if k != "by")
-        cost = 0.05 * a.get("use", 0)
+        if "better" in t:
+            reward += 0.3 * sum(WEIGHTS.get(k, 0) * v for k, v in _do_summary(t["better"]["do"]).items())
+        cost = 0.05 * (ab.cost.get("use", 0) if ab else 0)
         if m.get("event"):
             cost += 0.3 + 0.1 * m["event"].cost
-            if a.get("return_on_fail"):
+            if t.get("return_if") is not None and t["return_if"](self.ctx(test=TestInfo(passed=False, margin=-1))):
                 cost *= p
-        return (p * reward - cost) / a.get("actions", 1)
+        return (p * reward - cost) / (ab.cost.get("actions", 1) if ab else 1)
 
     def best_method(self, action: str, difficulty: int, actions_left: int = 3) -> dict:
         return max(self.methods(action, actions_left), key=lambda m: self._score(m, action, difficulty))
@@ -951,20 +1046,20 @@ class Run:
         assets that can't be played anyway."""
         key = action or "treachery"
         skills, events, assets = [], [], []
+        ctx = None
         for c in self.hand:
             n = self.icons(c, skill, key, src)
             if n <= 0:
                 continue
-            only = c.effect.get("commit_only")
-            if only and only != key:
-                continue
-            cond = c.effect.get("commit_if")
-            if cond and (self.sanity_left() > cond.get("sanity_left", 99)
-                         or self.health_left() > cond.get("health_left", 99)):
-                continue
+            cond = c.fx.facts.get("commit_if") if c.fx else None
+            if cond is not None:
+                if ctx is None:
+                    ctx = self.ctx(test=TestInfo(kind=key, skill=skill, source=src, traits=_traits(src)))
+                if not cond(ctx):
+                    continue
             if c.type == "skill":
                 skills.append((c, n))
-            elif c.type == "event" and not ({"play", "test", "trigger"} & c.effect.keys()):
+            elif c.type == "event" and c.event_ability is None:
                 events.append((c, n))
             elif c.type == "asset" and (self._placeable(c) is None
                                         or any(ip.card.title == c.title for ip in self.play)):
@@ -972,46 +1067,41 @@ class Run:
         by_icons = lambda cn: -cn[1]  # noqa: E731
         return sorted(skills, key=by_icons) + sorted(events, key=by_icons) + sorted(assets, key=by_icons)
 
-    def _pumps(self, skill: str, action: str | None, src=None) -> list[tuple[InPlay, int, int, int]]:
-        """(card, value per activation, resource cost, max activations) for
-        assets that turn resources (or their own uses) into skill."""
+    def _pumps(self, skill: str, action: str | None, src=None) -> list[tuple]:
+        """(card, value per activation, resource cost, max activations,
+        ability) for assets that turn resources (or their own uses) into
+        skill during a test."""
         key = action or "treachery"
-        traits = _traits(src)
         out = []
+        ctx = None
         for ip in self.play:
-            p = ip.card.effect.get("pump")
-            if not p or skill not in p.get("skills", []):
-                continue
-            if p.get("when") and key not in p["when"]:
-                continue
-            if p.get("min_hand") and len(self.hand) < p["min_hand"]:
-                continue
-            if p.get("exhaust") and ip.exhausted:
-                continue
-            if p.get("own") and src is not ip:
-                continue
-            if p.get("traits") and not traits & set(p["traits"]):
-                continue
-            times = p.get("max", 99)
-            if p.get("exhaust"):
-                times = min(times, 1)
-            if p.get("use"):
-                times = min(times, ip.uses // p["use"])
-            value = p.get("value_when", {}).get(key, p.get("value", 1))
-            vt = p.get("value_traits")
-            if vt and traits & set(vt["traits"]):
-                value = vt["value"]
-            out.append((ip, value, p.get("cost", 1), times))
+            for ab in ip.card.pump_abilities:
+                if ctx is None:
+                    ctx = self.ctx(test=TestInfo(kind=key, skill=skill, source=src, traits=_traits(src)))
+                ctx.vars["self"] = ip
+                if not ab.ok(ctx):
+                    continue
+                cost = ab.cost
+                if cost.get("exhaust") and ip.exhausted:
+                    continue
+                limit = ab.limit
+                times = limit.get("max", 99) if isinstance(limit, dict) else 99
+                if cost.get("exhaust"):
+                    times = min(times, 1)
+                if cost.get("use"):
+                    times = min(times, ip.uses // cost["use"])
+                out.append((ip, _amount(ab.do, "boost", ctx), cost.get("resources", 0), times, ab))
         return out
 
     def plan(self, skill: str, action: str | None, value: int, difficulty: int,
              prepared: tuple | None = None, src=None) -> tuple[int, list, list, bool]:
         """What the policy commits and spends to reach its chance of passing:
-        (new value, cards to commit, pump activations [(InPlay, from_pool)],
-        short) where short means it wanted to commit but had nothing useful.
-        Changes nothing. `prepared` is (candidates, pumps) when the caller
-        plans several difficulties for the same skill and hand. `src` is
-        what the test is on (an InPlay or an event), for cards that care."""
+        (new value, cards to commit, pump activations [(InPlay, ability,
+        from_pool)], short) where short means it wanted to commit but had
+        nothing useful. Changes nothing. `prepared` is (candidates, pumps)
+        when the caller plans several difficulties for the same skill and
+        hand. `src` is what the test is on (an InPlay or an event), for cards
+        that care."""
         goal = self.s.goal
         if goal is None:
             return value, [], [], False
@@ -1029,7 +1119,7 @@ class Run:
         # Hopeless even with everything? Keep the cards.
         spendable = max(0, self.resources - reserve)
         best = value + sum(n for _, n in cards)
-        for ip, per, cost, times in pumps:
+        for ip, per, cost, times, _ab in pumps:
             free = ip.free if cost else 0
             n = times if not cost else min(times, free + spendable // cost)
             best += per * max(0, n)
@@ -1052,16 +1142,16 @@ class Run:
 
         take(skills_first)
         pool = self.resources
-        for ip, per, cost, times in pumps:
+        for ip, per, cost, times, ab in pumps:
             free = ip.free if cost else 0
             n = 0
             while not enough(value) and n < times:
                 if cost and free > 0:
                     free -= 1
-                    spent.append((ip, False))
+                    spent.append((ip, ab, False))
                 elif not cost or pool - cost >= reserve:
                     pool -= cost
-                    spent.append((ip, True))
+                    spent.append((ip, ab, True))
                 else:
                     break
                 value += per
@@ -1074,12 +1164,13 @@ class Run:
     def test(self, skill: str, action: str | None, value: int, difficulty: int,
              method: dict | None = None) -> tuple[bool, int]:
         """Commit, reveal a token, resolve. Returns (success, margin)."""
-        a = method["ability"] if method else {}
+        t = method["test"] if method else {}
+        ab = method["ability"] if method else None
         src = (method.get("source") or method.get("event")) if method else None
         key = action or "treachery"
-        if a.get("pay"):   # "as an additional cost, take 2 damage"
-            self.gain(a["pay"])
-        if a.get("auto"):   # Toe to Toe, Cunning Distraction: no commits, no token
+        if ab is not None and ab.do:   # the event's effect, or "as an additional cost, take 2 damage"
+            self.do(ab.do, me=method.get("source"))
+        if t.get("auto"):   # Toe to Toe, Cunning Distraction: no commits, no token
             new_value, cards, pumps, short = value, [], [], False
             name, success, total = None, True, difficulty
         else:
@@ -1088,128 +1179,121 @@ class Run:
             self.stats.short += 1
         for c in cards:
             self.hand.remove(c)
-        for ip, from_pool in pumps:
-            p = ip.card.effect["pump"]
-            if p.get("use"):
-                ip.uses -= p["use"]
+        for ip, pab, from_pool in pumps:
+            cost = pab.cost
+            if cost.get("use"):
+                ip.uses -= cost["use"]
             if from_pool:
-                self.resources -= p.get("cost", 1)
-            elif p.get("cost"):
+                self.resources -= cost.get("resources", 0)
+            elif cost.get("resources"):
                 ip.free -= 1
-            if p.get("exhaust"):
+            if cost.get("exhaust"):
                 ip.exhausted = True
-        if not a.get("auto"):
+        if not t.get("auto"):
             mods = dict(self.token_mods())
             name, mod, auto_fail = self.rng.choice(self.s.bag)
             total = 0 if auto_fail else max(0, new_value + mod + mods.get(name, 0))
             success = not auto_fail and total >= difficulty
-            if not success and not auto_fail and a.get("retry") and method.get("source") \
+            if not success and not auto_fail and t.get("retry") and method.get("source") \
                     and not method["source"].exhausted:
                 method["source"].exhausted = True
                 name, mod, auto_fail = self.rng.choice(self.s.bag)
-                total = 0 if auto_fail else max(0, new_value - a.get("bonus", 0) + a["retry"].get("bonus", 0)
+                total = 0 if auto_fail else max(0, new_value - t.get("bonus", 0) + t["retry"].get("bonus", 0)
                                                 + mod + mods.get(name, 0))
                 success = not auto_fail and total >= difficulty
             if not success and not auto_fail and self.s.goal is not None:
-                for c in self.hand:   # Lucky!
-                    if c.effect.get("trigger") == "fail" and c.cost <= self.resources \
-                            and total + c.effect.get("rescue", 0) >= difficulty:
-                        total += c.effect.get("rescue", 0)
-                        success = True
-                        self._play_event(c, free_action=True)
-                        break
+                # Lucky!: "when you would fail a skill test"
+                fctx = self.ctx(test=TestInfo(kind=key, skill=skill, source=src, traits=_traits(src), token=name))
+                c, fab = self._hand_event("would_fail", fctx,
+                                          lambda c, a: total + _amount(a.do, "rescue", fctx) >= difficulty)
+                if c is not None:
+                    total += _amount(fab.do, "rescue", fctx)
+                    success = True
+                    self._play_event(c, fab, fctx)
         margin = total - difficulty
 
         if success:
-            if action and a.get("defeat"):
+            if action and t.get("defeat"):
                 if action == "fight":
                     self.deal(max(1, self.s.enemy_health - self.enemy_damage))
                 elif action == "evade":
                     self.progress += 1 if self.s.action == "evade" else 0
-            elif action and not a.get("instead"):
-                if a.get("damage_by_margin"):
-                    lo, hi = a["damage_by_margin"]
+            elif action and not t.get("instead"):
+                if t.get("damage_by_margin"):
+                    lo, hi = t["damage_by_margin"]
                     self.deal(max(lo, min(hi, margin)))
                 elif action == "investigate":
-                    self.gain({"clues": 1})
+                    if self.s.action == "investigate":
+                        self.progress += 1
                 elif action == "fight":
                     self.deal(1)
                 else:
                     self.progress += 1 if self.s.action == "evade" else 0
-            better = a.get("better")
-            self.gain(better if better and margin >= better["by"] else a.get("success", {}))
+            better = t.get("better")
+            self.do(better["do"] if better and margin >= better["by"] else t.get("success", []),
+                    me=method.get("source") if method else None)
+        info = TestInfo(kind=key, skill=skill, passed=success, margin=margin, source=src, traits=_traits(src),
+                        token=name)
         for c in cards:
-            commit = c.effect.get("commit", {})
-            if commit.get("when", "any") in ("any", key):
-                if success:
-                    better = commit.get("better")
-                    self.gain(better if better and margin >= better["by"] else commit.get("success", {}))
-                else:
-                    self.gain(commit.get("fail", {}))
-            back = (success and commit.get("return_by") is not None and margin >= commit["return_by"]) \
-                or (not success and commit.get("return_on_fail"))
-            (self.hand if back else self.discard).append(c)
-        outcome = "success" if success else "fail"
-        for ip in list(self.play):
-            for r in ip.card.effect.get("reactions", []):
-                if r["after"] == "token":
-                    if name not in r["tokens"]:
-                        continue
-                elif r["after"] != outcome or r.get("when", "any") not in ("any", key):
+            returned = False
+            for cab in c.committed:
+                cctx = self.ctx(test=info)
+                if cab.ok(cctx):
+                    self.do(cab.do, cctx)
+                    returned = returned or bool(cctx.vars.get("returned"))
+            (self.hand if returned else self.discard).append(c)
+        for ip in list(self.play):   # reactions: after a test passes or fails, after a token
+            for rab in ip.card.test_reactions:
+                rctx = self.ctx(ip, test=info, token=name)
+                if not rab.ok(rctx) or not self.can_pay(rab, ip):
                     continue
-                elif success and margin < r.get("by", 0):
-                    continue
-                if r.get("exhaust"):
-                    if ip.exhausted:
-                        continue
-                    ip.exhausted = True
-                self.gain(r)
+                self.pay(rab, ip)
+                self.do(rab.do, rctx)
+        tctx = self.ctx(method.get("source") if method else None, test=info, token=name) if t else None
+        token_effects = t.get("tokens", {}).get(name, []) if t else []
         if method and method.get("source") is not None:
-            src = method["source"]
-            if a.get("use") and not (a.get("use_unless_by") is not None and success
-                                     and margin >= a["use_unless_by"]):
-                src.uses -= a["use"]
-            if a.get("exhaust") and not (a.get("ready_on_fail") and not success):
-                src.exhausted = True
-            if a.get("discard_end"):
-                src.discard_end = True
-            lose = a.get("discard") or name in a.get("discard_on", []) \
-                or (a.get("keep_by") is not None and not (success and margin >= a["keep_by"]))
-            if lose and src in self.play:
-                self.play.remove(src)
-                self.discard.append(src.card)
+            source = method["source"]
+            cost = ab.cost
+            if cost.get("use") and not (t.get("refund_use_if") is not None and t["refund_use_if"](tctx)):
+                source.uses -= cost["use"]
+            if cost.get("exhaust") and not (t.get("ready_if") is not None and t["ready_if"](tctx)):
+                source.exhausted = True
+            if t.get("discard_end"):
+                source.discard_end = True
+            lose = cost.get("discard_self") or any(e.name == "discard_self" for e in token_effects) \
+                or (t.get("keep_if") is not None and not t["keep_if"](tctx))
+            if lose and source in self.play:
+                self.play.remove(source)
+                self.discard.append(source.card)
                 self._changed()
-        if name in a.get("end_turn_on", []):
-            self.end_turn = True
-        if name in a.get("horror_on", []):   # Shrivelling
-            self.hurt(0, 1)
-        if name in a.get("damage_on", []):   # Azure Flame
-            self.hurt(1, 0)
+        rest = [e for e in token_effects if e.name != "discard_self"]
+        if rest:   # Rite of Seeking, Shrivelling, Azure Flame
+            self.do(rest, tctx)
         if success and action == "evade":
             self.handled += 1
-        self._after_test(success, margin, key)
+        if self._handlers:
+            self.handle("after_test", [ip for ip in self.play if ip.card.fx.handler is not None],
+                        self.ctx(test=info, token=name))
+        self._after_test(info)
         return success, margin
 
-    def _after_test(self, success: bool, margin: int, key: str):
+    def _after_test(self, info: TestInfo):
         """Events played after a test passes or fails ("Look what I found!",
         Belly of the Beast)."""
-        trigger = "passed" if success else "failed"
-        for c in self.hand:
-            cond = c.effect.get(trigger) if c.effect.get("trigger") == trigger else None
-            if cond is None or c.cost > self.resources or cond.get("when", "any") not in ("any", key):
-                continue
-            by = cond.get("by")
-            if by is not None and (margin < by if success else -margin > by):
-                continue
-            self._play_event(c, free_action=True)
-            return
+        c, ab = self._hand_event("after_test", self.ctx(test=info))
+        if c is not None:
+            self._play_event(c, ab)
 
-    def _play_event(self, c: SimCard, free_action: bool = False):
+    def _play_event(self, c: SimCard, ab: Ability | None = None, ctx=None):
         self.hand.remove(c)
         self.resources -= c.cost
         self.discard.append(c)
         self._after_play(c)
-        self.gain(c.effect.get("play", {}))
+        ab = ab or c.event_ability
+        if ab is not None:
+            self.do(ab.do, ctx)
+        if c.fx.handler is not None:
+            self.handle(ab.when if ab is not None else "play", [c], ctx)
 
     # ----- the round ------------------------------------------------------------------
 
@@ -1220,10 +1304,9 @@ class Run:
             self._record(r)
             return
         if r > 1 and s.treachery:   # mythos: one treachery test
-            ward = next((c for c in self.hand if c.effect.get("trigger") == "treachery"
-                         and c.cost <= self.resources), None)
+            ward, ab = self._hand_event("treachery")
             if ward:   # Ward of Protection: cancel it
-                self._play_event(ward, free_action=True)
+                self._play_event(ward, ab)
                 st.cancelled += 1
             else:
                 st.treachery_tests += 1
@@ -1234,22 +1317,17 @@ class Run:
         if self.defeated:
             self._record(r)
             return
-        for ip in self.play:   # "replenish at the start of each round"
-            if ip.card.effect.get("refill"):
-                ip.uses = max(ip.uses, ip.card.effect.get("uses", 0))
-        for ip in self.play:   # "when your turn begins"
-            self.gain(ip.card.effect.get("turn_start", {}))
-            sh = ip.card.effect.get("self_heal")
-            if sh:   # Peter Sylvestre: heal his own horror
-                ip.damage = max(0, ip.damage - sh.get("damage", 0))
-                ip.horror = max(0, ip.horror - sh.get("horror", 0))
-                for _ in range(sh.get("either", 0)):
-                    if ip.damage and (not ip.horror or ip.card.health - ip.damage <= ip.card.sanity - ip.horror):
-                        ip.damage -= 1
-                    elif ip.horror:
-                        ip.horror -= 1
+        for when in ("round_start", "turn_start"):   # refill uses, then "when your turn begins"
+            for ip in self.play:
+                for ab in ip.card.fx.on(when):
+                    ctx = self.ctx(ip)
+                    if ab.ok(ctx) and self.can_pay(ab, ip):
+                        self.pay(ab, ip)
+                        self.do(ab.do, ctx)
+            if self._handlers:
+                self.handle(when, [ip for ip in self.play if ip.card.fx.handler is not None])
         self.probe(r)
-        actions = 3 + sum(ip.card.effect.get("extra_actions", 0) for ip in self.play)
+        actions = 3 + sum(ip.card.fx.fact("extra_actions", 0) for ip in self.play)
         self.bonus_actions = 0
         self.end_turn = False
         self.in_turn = True
@@ -1279,14 +1357,14 @@ class Run:
             self.discard.append(ip.card)
         if gone:
             self._changed()
+        self.lasting.expire("round_end")
         # upkeep
         for ip in self.play:
             ip.exhausted = False
-            pump = ip.card.effect.get("pump", {})
-            ip.free = pump.get("free", 0)
+            ip.free = ip.card.free
         self.draw(1)
         self.resources += 1
-        limit = HAND_LIMIT + sum(ip.card.effect.get("hand_size", 0) for ip in self.play)
+        limit = HAND_LIMIT + sum(ip.card.fx.fact("hand_size", 0) for ip in self.play)
         while len(self.hand) > limit:
             worst = min(self.hand, key=lambda c: (c.type == "asset", c.icons[ACTION_SKILL[s.action]]))
             self.hand.remove(worst)
@@ -1318,8 +1396,10 @@ class Run:
             return "horror"
         return None
 
-    def _heals(self, result: dict, kind: str) -> bool:
-        return bool(result.get("heal") or result.get(f"heal_{kind}"))
+    @staticmethod
+    def _heals(effects: list, kind: str) -> bool:
+        s = _do_summary(effects)
+        return bool(s.get("heal_either") or s.get(f"heal_{kind}"))
 
     def heal_with_ability(self, actions_left: int = 0) -> bool:
         """Use a healing ability on a card in play if the investigator is
@@ -1329,14 +1409,17 @@ class Run:
         if not hurting:
             return False
         for ip in self.play:
-            for a in ip.card.effect.get("abilities", []):
-                cost = 0 if a.get("fast") else a.get("actions", 1)
-                if a["action"] != "heal" or not self._heals(a.get("success", {}), hurting) or cost > actions_left \
-                        or ip.uses < a.get("use", 0) or (a.get("exhaust") and ip.exhausted):
+            for ab in ip.card.fx.on("action"):
+                if ab.get("use_for") != "heal":
                     continue
-                ip.uses -= a.get("use", 0)
-                ip.exhausted = ip.exhausted or bool(a.get("exhaust"))
-                self.gain(a.get("success", {}))
+                cost = ab.cost.get("actions", 1)
+                if not self._heals(ab.do, hurting) or cost > actions_left or not self.can_pay(ab, ip):
+                    continue
+                ctx = self.ctx(ip)
+                if not ab.ok(ctx):
+                    continue
+                self.pay(ab, ip)
+                self.do(ab.do, ctx)
                 self._healed_actions = cost
                 return True
         return False
@@ -1346,9 +1429,10 @@ class Run:
         return sorted(out, key=lambda c: (-c.relevant(self.s.action), c.cost))
 
     def _useful_event(self, c: SimCard) -> bool:
-        play = c.effect.get("play")
-        if c.type != "event" or not play or "test" in c.effect or "trigger" in c.effect or c.cost > self.resources:
+        ab = c.event_ability
+        if c.type != "event" or ab is None or ab.when != "play" or not ab.do or c.cost > self.resources:
             return False
+        play = _do_summary(ab.do)
         if play.get("clues") and self.s.action == "investigate" or play.get("damage") and self.s.action == "fight":
             return True
         if play.get("draw") and len(self.hand) <= 5:
@@ -1356,7 +1440,7 @@ class Run:
         if play.get("actions"):
             return self.in_turn
         hurting = self._hurting()
-        if hurting and self._heals(play, hurting):
+        if hurting and self._heals(ab.do, hurting):
             return True
         if play.get("resources"):
             need = max((a.cost for a in self._wanted_assets()), default=0)
@@ -1398,10 +1482,10 @@ class Run:
             st.actions["play"] += 1
             return 1
         c = next((c for c in self.hand if self._useful_event(c)
-                  and c.effect.get("play_actions", 1) <= actions_left), None)
+                  and c.fx.fact("play_actions", 1) <= actions_left), None)
         if c:
             self._play_event(c)
-            n = c.effect.get("play_actions", 1)
+            n = c.fx.fact("play_actions", 1)
             st.actions["play"] += n
             return n
         if self.heal_with_ability(actions_left):   # First Aid and the like
@@ -1413,32 +1497,32 @@ class Run:
             return 1
         if assets and min(a.cost for a in assets) - self.resources <= 2:
             for ip in self.play:   # Dario El-Amin and the like
-                for a in ip.card.effect.get("abilities", []):
-                    if a["action"] == "resources" and not (a.get("exhaust") and ip.exhausted) \
-                            and ip.uses >= a.get("use", 0):
-                        ip.exhausted = ip.exhausted or bool(a.get("exhaust"))
-                        ip.uses -= a.get("use", 0)
-                        self.gain(a.get("success", {}))
+                for ab in ip.card.fx.on("action"):
+                    if ab.get("use_for") == "resources" and self.can_pay(ab, ip):
+                        ctx = self.ctx(ip)
+                        if not ab.ok(ctx):
+                            continue
+                        self.pay(ab, ip)
+                        self.do(ab.do, ctx)
                         st.actions["resource"] += 1
                         return 1
             self.resources += 1
             st.actions["resource"] += 1
             return 1
         m = self.best_method(s.action, s.difficulty, actions_left)
-        cost = m["ability"].get("actions", 1)
+        cost = m["ability"].cost.get("actions", 1) if m["ability"] else 1
         if m.get("event"):
             ev = m["event"]
             self.hand.remove(ev)
             self.resources -= ev.cost
             self._after_play(ev)
-            self.gain(ev.effect.get("play", {}))
         st.tests += 1
         st.actions["test"] += cost
         success, margin = self.test(m["skill"], s.action, m["value"], s.difficulty, m)
         st.passes += success
         if m.get("event"):
-            rb = m["ability"].get("return_by")
-            back = (success and rb is not None and margin >= rb) or (not success and m["ability"].get("return_on_fail"))
+            rif = m["test"].get("return_if")
+            back = rif is not None and rif(self.ctx(test=TestInfo(kind=s.action, passed=success, margin=margin)))
             (self.hand if back else self.discard).append(m["event"])
         return cost
 
@@ -1453,8 +1537,11 @@ class Run:
             st.low_hand += 1
         if any(c.type == "asset" and c.cost > self.resources and self._placeable(c) is not None for c in self.hand):
             st.stuck += 1
-        rescue = max((c.effect.get("rescue", 0) for c in self.hand
-                      if c.effect.get("trigger") == "fail" and c.cost <= self.resources), default=0)
+        rescue = 0
+        for c in self.hand:
+            ab = c.event_ability
+            if ab is not None and ab.when == "would_fail" and c.cost <= self.resources:
+                rescue = max(rescue, _amount(ab.do, "rescue", self.ctx()))
         for key in s.challenges:
             _, action, skill = CHALLENGES[key]
             src = None
@@ -1755,7 +1842,7 @@ def build_report(setup: Setup, st: Stats, values: dict) -> SimReport:
     # Coverage
     distinct = {c.id: c for c in setup.cards if c.type not in ("weakness",)}
     partial = sorted(c.name for c in distinct.values() if not c.modelled)
-    notes = sorted({f"{c.name}: {c.effect['note']}" for c in distinct.values() if c.effect.get("note")})
+    notes = sorted({f"{c.name}: {c.fx.note}" for c in distinct.values() if c.fx.note})
     lines = [f"{len(distinct) - len(partial)} of the deck's {len(distinct)} different cards are fully modelled."]
     if partial:
         lines.append("Counted only for their icons, cost and slots: " + ", ".join(partial) + ".")
