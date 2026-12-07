@@ -381,3 +381,22 @@ title = "Traits"
 field = "traits"
 split = "."
 limit = 12
+
+# ---- Card art crops (beside card names; tcgnecro/art.py) --------------------
+# Where the illustration sits on each card type: [x, y, width, height] as
+# fractions of the upright card without bleed. Tune with
+# `tcgnecro art-sheet ahlcg` (docs/DECKBUILDER.md, "Card art").
+
+[art]
+field = "type_code"
+default = [0.15, 0.10, 0.70, 0.333]
+
+[art.boxes]
+asset = [0.15, 0.14, 0.70, 0.333]
+event = [0.15, 0.07, 0.70, 0.333]
+skill = [0.16, 0.13, 0.70, 0.333]
+treachery = [0.15, 0.04, 0.70, 0.333]
+enemy = [0.185, 0.63, 0.63, 0.30]   # enemy art is at the bottom of the card
+
+[art.landscape]
+investigator = [0.02, 0.21, 0.48, 0.45]

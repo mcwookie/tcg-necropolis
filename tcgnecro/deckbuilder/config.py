@@ -102,6 +102,19 @@ class ChartConfig(BaseModel):
     help: str | None = None
 
 
+class ArtConfig(BaseModel):
+    """Where the illustration sits on each kind of card, for the small art
+    crops beside card names (tcgnecro/art.py). Boxes are [x, y, width, height]
+    as fractions of the upright card without bleed."""
+
+    field: str = "kind"     # attrs key whose value picks the box
+    boxes: dict[str, list[float]] = Field(default_factory=dict)
+    default: list[float] | None = None   # for values not in `boxes`; none means no art for them
+    cards: dict[str, list[float]] = Field(default_factory=dict)  # card id -> box, for odd ones out
+    # A different box for landscape cards of a kind (investigators), keyed the same way.
+    landscape: dict[str, list[float]] = Field(default_factory=dict)
+
+
 class QueryConfig(BaseModel):
     """Field names for BuildQL queries (deckbuilder/buildql.py).
 
@@ -146,6 +159,7 @@ class GameConfig(BaseModel):
     icons: dict[str, IconConfig] = Field(default_factory=dict)
     query: QueryConfig = Field(default_factory=QueryConfig)
     charts: list[ChartConfig] = Field(default_factory=list)  # the deck page's Statistics
+    art: ArtConfig | None = None       # card art crops beside names; none means no art
 
     @classmethod
     def load(cls, path: Path) -> "GameConfig":

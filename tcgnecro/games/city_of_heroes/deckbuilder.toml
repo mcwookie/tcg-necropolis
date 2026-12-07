@@ -202,3 +202,20 @@ type = "curve"
 title = "Power sets"
 field = "powersets"
 limit = 12
+
+# ---- Card art crops (beside card names; tcgnecro/art.py) --------------------
+# Where the illustration sits: [x, y, width, height] as fractions of the
+# upright card without bleed. Tune with `tcgnecro art-sheet <game>`
+# (docs/DECKBUILDER.md, "Card art").
+
+[art]
+default = [0.17, 0.19, 0.66, 0.31]
+
+[art.boxes]
+hero = [0.22, 0.20, 0.66, 0.31]
+sidekick = [0.22, 0.20, 0.66, 0.31]
+power = [0.17, 0.19, 0.66, 0.31]
+"sig power" = [0.17, 0.19, 0.66, 0.31]
+edge = [0.15, 0.19, 0.70, 0.33]
+enhancement = [0.15, 0.19, 0.70, 0.33]
+mission = [0.20, 0.18, 0.66, 0.31]
