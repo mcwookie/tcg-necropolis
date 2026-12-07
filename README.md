@@ -145,6 +145,7 @@ covered by this program's AGPL license: they are fan-made versions of the game's
 symbols, included with credit. Anyone who reuses or redistributes them should check
 with their makers.
 
+
 The bundled card data builds on community work:
 
 - Star Wars LCG rules fields: [swlcg-json](https://github.com/jgornick/swlcg-json),
@@ -154,3 +155,10 @@ The bundled card data builds on community work:
   used under its terms, which ask projects to credit it (here) and to notify the Council.
 - City of Heroes CCG card text and stats: the
   [Unofficial Homecoming Wiki](https://homecoming.wiki)'s card pages.
+
+### Game logos
+Logos in `tcgnecro/static/logos/` are trademarks of their owners, used for identification only:
+- ahlcg, marvel_champions, lotrlcg: Fantasy Flight Games (fantasyflightgames.com)
+- swlcg: Star Wars: The Card Game, via starwars.fandom.com
+- meccg: meccg.com
+- city_of_heroes: via nobleknight.com
