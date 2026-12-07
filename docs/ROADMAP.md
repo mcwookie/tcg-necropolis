@@ -52,15 +52,17 @@ Deck sync with ArkhamDB is done (one-way, following upgrades; see USAGE.md). Sti
 ## Deck simulator (Arkham)
 
 Done: solo Monte Carlo runs with a fixed policy, exact chance-to-pass probes, hand,
-resource, asset and weakness reports, a starter effects table (~180 cards) that servers
-can extend, typed-in chaos bags, comparing two decks side by side. See [SIMULATOR.md](SIMULATOR.md).
+resource, asset and weakness reports, an effects table (~560 cards) that servers can
+extend, typed-in chaos bags, comparing two decks side by side, one enemy attack a round
+with damage, horror, soak, healing and defeat. See [SIMULATOR.md](SIMULATOR.md).
 
 | Item | Size | Notes |
 |---|---|---|
 | More card effects | ongoing | Add the most-played cards of each cycle to `sim_effects.json`. The results page lists a deck's unmodelled cards, which shows what's missing |
 | Investigator abilities | M | A per-investigator effects entry (Roland's clue on defeat, Daisy's extra Tome action...). Same format, keyed by investigator code |
 | More chaos bags | S | Only Night of the Zealot and The Dunwich Legacy are listed; typed-in bags cover the rest |
-| Enemies and the encounter deck | L | Enemy attacks, damage and horror, so soak, healing and defeat matter. Needs a simple scenario model |
+| More of the encounter deck | L | Several enemies, enemy keywords (retaliate, hunter), engaging and attacks of opportunity, movement between locations. One enemy attack a round and damage/horror are done |
+| Card effects that need more engine | M | About 240 cards that looked table-only need things the format can't say yet: conditional icons (Curiosity, Able Bodied), playing assets at a discount (Prestidigitation), retrying tests (Live and Learn), "until the end of the round" boosts (Mind over Matter), bless and curse tokens, sealing |
 | Multiplayer | L | Other investigators committing cards and sharing work |
 | Smarter policy | M | E.g. hold resources for a key asset, play around weaknesses. Each change shifts every figure, so keep the default simple and offer others as settings |
 | Background runs with progress | S | Fine at today's speed (~1.5 s for 1,000 games); worth it if runs grow |

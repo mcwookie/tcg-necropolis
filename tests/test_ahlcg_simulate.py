@@ -305,3 +305,174 @@ def test_web_simulate_compares_two_decks(client):  # noqa: F811
     assert "for both decks" not in first
     assert first.split("Changes are")[1] == second.split("Changes are")[1]   # after the timing line
     assert client.get(f"/decks/{a}/simulate/run?vs=nosuchdeck").status_code == 404
+
+
+# ----- newer effect keys -------------------------------------------------------
+
+def sc(name="Card", type="asset", effect=None, icons=None, cost=0, slots=(), traits=(), health=0, sanity=0,
+       fast=False):
+    """A SimCard for engine tests."""
+    return sim.SimCard(name, name, name, type, cost, {s: (icons or {}).get(s, 0) for s in sim.SKILLS}, list(slots),
+                       set(traits), fast, False, False, False, effect or {}, True, health, sanity)
+
+
+def engine(goal=0.75, bag=(("0", 0, False), ("-1", -1, False)), action="investigate", **extra):
+    inv = sim.Investigator("x", {s: 3 for s in sim.SKILLS}, 0, health=5, sanity=5)
+    setup = sim.Setup(inv=inv, cards=[], action=action, difficulty=3, treachery=None, treachery_difficulty=3,
+                      goal=goal, mulligan=False, enemy_health=3, weakness_actions=1, rounds=3,
+                      challenges=["investigate"], bag=list(bag), **extra)
+    return sim.Run(setup, random.Random(1), sim.Stats(setup, 1))
+
+
+def test_new_effect_keys_are_checked():
+    ok = {
+        "1": {"name": "Candles", "token_bonus": {"tokens": ["skull", "1"], "value": 1}},
+        "2": {"name": "Look", "trigger": "failed", "failed": {"when": "investigate", "by": 2}, "play": {"clues": 2}},
+        "3": {"name": "Stance", "icons_from": {"combat": "agility"}},
+        "4": {"name": "Pipe", "uses": 3, "abilities": [{"action": "heal", "fast": True, "use": 1,
+                                                         "success": {"heal_horror": 1, "take_damage": 1}}]},
+        "5": {"name": "Peter", "self_heal": {"horror": 1}, "reactions": [{"after": "hurt", "draw": 1}]},
+    }
+    assert sim.check_effects(ok) == []
+    problems = sim.check_effects({
+        "6": {"name": "A", "token_bonus": {"tokens": ["banana"], "value": 1}},
+        "7": {"name": "B", "failed": {"by": 2}},
+        "8": {"name": "C", "icons_from": {"combat": "luck"}},
+        "9": {"name": "D", "self_heal": {"sanity": 1}},
+        "10": {"name": "E", "reactions": [{"after": "token"}]},
+    })
+    assert any("unknown token 'banana'" in p for p in problems)
+    assert any("needs \"trigger\": \"failed\"" in p for p in problems)
+    assert any("icons_from" in p for p in problems)
+    assert any("self_heal" in p for p in problems)
+    assert any("needs 'tokens'" in p for p in problems)
+
+
+def test_icons_from_follow_the_investigator():
+    inv = sim.Investigator("x", {"willpower": 1, "intellect": 2, "combat": 3, "agility": 5}, 0)
+    stance = sim.apply_icons_from(sc("Defensive Stance", "skill", {"icons_from": {"combat": "agility",
+                                                                                 "agility": "combat"}}), inv)
+    assert stance.icons["combat"] == 5 and stance.icons["agility"] == 3
+    savant = sim.apply_icons_from(sc("Savant", "skill", {"icons_from": {"wild": "lowest_other"}},
+                                     icons={"willpower": 1, "intellect": 1, "combat": 1, "agility": 1}), inv)
+    assert savant.icons["willpower"] == 1 + 2 and savant.icons["intellect"] == 1 + 1
+
+
+def test_icons_when_and_traits_depend_on_the_test():
+    run = engine()
+    know = sc("Know the Scene", "skill", {"icons_when": {"investigate": 2}}, icons={"willpower": 1})
+    assert run.icons(know, "intellect", "investigate") == 2 and run.icons(know, "intellect", "fight") == 0
+    armed = sc("Armed to the Teeth", "skill", {"icons_traits": {"traits": ["Item"], "wild": 2}})
+    gun = sim.InPlay(sc("Gun", traits=["Item", "Weapon"]))
+    assert run.icons(armed, "combat", "fight", gun) == 2 and run.icons(armed, "combat", "fight") == 0
+
+
+def test_token_bonus_changes_the_pass_chance():
+    run = engine(bag=(("0", 0, False), ("skull", -2, False)))
+    assert run.chance(0) == 0.5
+    run.play = [sim.InPlay(sc("Ritual Candles", effect={"token_bonus": {"tokens": ["skull"], "value": 2}}))]
+    run._changed()
+    assert run.chance(0) == 1.0
+
+
+def test_automatic_tests_and_defeat():
+    run = engine(bag=(("auto_fail", 0, True),), action="fight")
+    decoy = {"action": "evade", "auto": True}
+    assert run.test("agility", "evade", 0, 9, {"ability": decoy, "event": sc("Decoy", "event")})[0]
+    slayer = {"action": "fight", "auto": True, "defeat": True}
+    run.test("combat", "fight", 0, 9, {"ability": slayer, "event": sc("Monster Slayer", "event")})
+    assert run.defeats == 1 and run.progress == 3   # all 3 of the enemy's health
+
+
+def test_after_a_failed_test_events_fire():
+    run = engine(goal=None, bag=(("-1", -1, False),))
+    look = sc("Look what I found!", "event", {"trigger": "failed", "failed": {"when": "investigate", "by": 2},
+                                              "play": {"clues": 2}})
+    run.hand = [look]
+    success, margin = run.test("intellect", "investigate", 3, 4)
+    assert not success and margin == -2 and run.progress == 2 and look in run.discard
+
+
+def test_extra_actions_and_end_of_round_discards():
+    run = engine(goal=None)
+    ace = sc("Ace in the Hole", "event", {"play": {"actions": 3}}, fast=True)
+    colt = sc("Colt Vest Pocket", effect={"discard_end": True}, slots=["hand"])
+    run.hand = [ace, sc("Filler", "skill"), sc("Filler", "skill")]   # 2 cards: no need to draw
+    run.play = [sim.InPlay(colt)]
+    run.round_(1)
+    assert run.stats.actions["test"] == 6          # 3 actions plus Ace in the Hole's 3
+    assert not run.play and colt in run.hand + run.discard + run.deck   # (upkeep may reshuffle and draw it)
+
+
+# ----- damage and horror -------------------------------------------------------
+
+def test_damage_goes_on_assets_that_survive_it_then_the_investigator():
+    run = engine()
+    coat = sim.InPlay(sc("Leather Coat", health=2, slots=["body"]))
+    run.play = [coat]
+    run.hurt(1, 1)
+    assert coat.damage == 1 and run.damage == 0 and run.horror == 1
+    run.hurt(1, 0)                 # the coat would be defeated and Roland is healthy: take it yourself
+    assert coat.damage == 1 and run.damage == 1
+    run.damage = 3                 # down to 2 health: now the coat takes it, and is defeated
+    run.hurt(1, 0)
+    assert coat not in run.play and run.stats.lost_assets["Leather Coat"] == 1 and run.damage == 3
+
+
+def test_defeat_ends_the_game_and_is_reported(pool, tmp_path, monkeypatch):
+    monkeypatch.setenv("TCGNECRO_DATA", str(tmp_path))
+    run = engine()
+    run.hurt(0, 5)
+    assert run.defeated == 1
+    report = sim.run(deck(_99001=2), pool, values(action="fight", enemy_damage=3, rounds=8))
+    hurt = table(report, "Damage and horror")
+    assert hurt.blocks[0].items[0][0] == "Games where the investigator was defeated"
+    assert hurt.blocks[0].items[0][1] != "0%"
+
+
+def test_enemy_attacks_follow_the_setting():
+    for mode, action, handled, attacks in (("engaged", "investigate", 0, False), ("engaged", "fight", 0, True),
+                                           ("engaged", "fight", 1, False), ("always", "investigate", 0, True),
+                                           ("never", "fight", 0, False)):
+        run = engine(action=action, enemy_attacks=mode)
+        run.handled = handled
+        assert run._attacks() is attacks, (mode, action, handled)
+
+
+def test_cards_cancel_attacks_damage_and_treacheries():
+    run = engine(attack=(2, 0))
+    dodge = sc("Dodge", "event", {"trigger": "attack"})
+    run.hand = [dodge]
+    run.enemy_attack()
+    assert run.damage == 0 and dodge in run.discard
+    worse = sc("I've had worse", "event", {"trigger": "damaged", "cancel": 5, "cancel_gain": "resources"})
+    run.hand, run.resources = [worse], 0
+    run.enemy_attack()
+    assert run.damage == 0 and run.resources == 2
+
+
+def test_healing_abilities_are_used_when_hurting():
+    run = engine()
+    aid = sim.InPlay(sc("First Aid", effect={"uses": 3, "abilities": [{"action": "heal", "use": 1,
+                                                                        "success": {"heal": 1}}]}))
+    canteen = sim.InPlay(sc("Canteen", effect={"uses": 3, "abilities": [
+        {"action": "heal", "fast": True, "use": 1, "exhaust": True, "success": {"heal_horror": 2}}]}))
+    run.play = [aid, canteen]
+    run.damage = 1
+    assert not run.heal_with_ability(1)            # 4 of 5 health left: not worth an action
+    run.horror = 4
+    assert run.heal_with_ability(0) and run.horror == 2 and canteen.exhausted   # fast: no action needed
+    run.damage = 4
+    assert run.heal_with_ability(1) and run.damage == 3 and aid.uses == 2
+
+
+def test_desperate_skills_and_costs_in_damage():
+    run = engine()
+    prayers = sc("Say Your Prayers", "skill", {"commit_if": {"sanity_left": 3}}, icons={"willpower": 4})
+    run.hand = [prayers]
+    assert run._commit_candidates("willpower", None) == []
+    run.horror = 2
+    assert run._commit_candidates("willpower", None) == [(prayers, 4)]
+    eclipse = {"action": "fight", "skill": "willpower", "pay": {"take_damage": 2}}
+    run.test("willpower", "fight", 3, 1, {"ability": eclipse, "event": sc("Blood Eclipse", "event")})
+    assert run.damage == 2
