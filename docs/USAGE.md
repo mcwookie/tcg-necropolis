@@ -231,6 +231,11 @@ cards, name, visibility or choices such as a secondary class, press **Edit deck*
 opens the builder below, and **Done** comes back. A new deck opens straight in the
 builder. Someone else's shared deck has no Edit button: copy it to make your own.
 
+Card rows show a small crop of each card's art beside its name, in the deck and in
+the builder's card list, when the card has a scan. Click it for the card's details.
+A server admin tunes where the art is cropped from per card type; see
+[DECKBUILDER.md](DECKBUILDER.md) ("Card art").
+
 ### The builder
 
 Three columns: **your deck | cards | filters**. The card list is grouped by type, like the deck (Assets, Events, Skills... with a count each), and sorted by name within each group (the **Sort** filter offers other orders); on wide screens each group flows down several columns. On tablets the filters sit above the cards, beside the deck, and on phones everything stacks (the filters fold under a **Filters** bar, search stays in view, and **Deck ↓** jumps to your deck).

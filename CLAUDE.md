@@ -27,6 +27,7 @@ their game folder. Every game has proxies and a deck builder.
 .venv/bin/tcgnecro reindex                    # rescan image folders
 .venv/bin/tcgnecro serve                      # web UI on http://127.0.0.1:8000
 .venv/bin/tcgnecro user --help                # profiles, emails, admins
+.venv/bin/tcgnecro art-sheet GAME             # sample crops, to tune a game's [art] boxes
 ```
 
 Data lives in `data/` (or `$TCGNECRO_DATA`), never in git:
@@ -48,6 +49,7 @@ previews use a scratch copy**: copy `index.db`, `users.json`, `decks/`; symlink
 | `tcgnecro/auth.py` | sessions; sign-in is a profile picker, or Cloudflare Access (verified JWT email → profile) when `TCGNECRO_CF_ACCESS_TEAM/_AUD` are set |
 | `tcgnecro/users.py`, `ownership.py`, `collection_page.py` | profiles (`users.json`), owned packs, Collection page |
 | `tcgnecro/db.py`, `collections.py`, `naming.py` | SQLite index, image scanning, `{card}@{pack}[~back][.bleed].ext` names |
+| `tcgnecro/art.py` | card art crops beside names: `[art]` boxes per card type in `deckbuilder.toml`, `/art` route, cache, `art-sheet` |
 | `tcgnecro/decklist.py`, `pdf.py` | decklist parsing/printing choice, PDF layout (PyMuPDF) |
 | `tcgnecro/games/<id>/` | per game: catalog (`load_source` → `build_catalog`), `backs/`, `display_rotation`, `DESCRIPTION`, `LOGO_TILE`, deck builder (`deckbuilder.py` rules + `deckbuilder.toml` config) |
 | `tcgnecro/games/custom.py` | merges `data/custom/<game>/` cards into catalogs, skipping bad records with warnings |

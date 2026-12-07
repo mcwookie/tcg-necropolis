@@ -55,6 +55,7 @@ ArkhamDB API ──► data/cache/ahlcg/*.json ──► games/ahlcg load_catalo
 | `deckbuilder/markup.py` | Card text → safe HTML (escape, allow-list, `[icons]`, `[[Traits]]`) |
 | `deckbuilder/store.py` | Deck JSON files: load/save/update/list/delete |
 | `deckbuilder/routes.py` | FastAPI routes under `/decks`: the read-only deck page (`/decks/{id}`) and the builder (`/decks/{id}/edit`) |
+| `art.py` (in `tcgnecro/`) | Card art crops beside card names: cut a per-type box out of the scan, cache it, `art-sheet` for tuning |
 | `deckbuilder/stats.py` | The deck page's Statistics: counts the main deck for each `[[charts]]` entry |
 | `deckbuilder/viewer.py` | The card viewer, `/games/{game}/cards`: the card list and filters with no deck (below) |
 | `deckbuilder/simulate.py` | Deck simulation, game-agnostic part: settings form, report types, band chart ([SIMULATOR.md](SIMULATOR.md)) |
@@ -220,6 +221,38 @@ help = "Shown under the chart"
 
 Curves leave out values that aren't whole numbers of 0 or more (no cost, ArkhamDB's
 X cost of -2) and say how many cards that was.
+
+**Card art:** the `[art]` table says where the illustration sits on each kind of card,
+so card rows can show a small crop of it beside the name (`tcgnecro/art.py`). Without
+`[art]` a game shows no art.
+
+```toml
+[art]
+field = "type_code"      # attrs key (then raw data key) whose value picks the box; default "kind"
+default = [0.08, 0.08, 0.84, 0.36]   # for values not listed; leave out for no art on those
+
+[art.boxes]              # value -> [x, y, width, height]
+asset = [0.10, 0.11, 0.80, 0.36]
+
+[art.landscape]          # boxes for landscape cards of a value (Arkham investigators)
+investigator = [0.0, 0.12, 0.45, 0.62]
+
+[art.cards]              # card id -> box, for odd ones out
+"01001" = [0.05, 0.1, 0.4, 0.6]
+```
+
+Boxes are fractions of the card as a player sees it: upright (after
+`display_rotation`) and without bleed (`.bleed` scans are trimmed first), so they hold
+at any scan size. A custom card can carry its own `art_box` in its JSON. The crop is
+scaled to cover 120×80 pixels (3:2, shown at half that), trimming the box's longer
+side around its centre, and served by `GET /art/<collection path>?b=x,y,w,h&r=<rotation>`.
+Crops are cached as WebP in `data/thumbs/art/`, keyed by scan, modification time,
+rotation and box, so re-tuning a box or replacing a scan makes fresh ones.
+
+To tune the boxes, render sample cards with their boxes outlined and the crop beside
+each: `tcgnecro art-sheet ahlcg --out sheet.png` (`--kind asset` for one kind,
+`--box asset=0.1,0.1,0.8,0.35` to try a box without editing the TOML, `--seed 2` for
+other samples, `--per 6` for more).
 
 **Queries:** the `[query]` table names the fields the Query box understands (BuildQL).
 Its format is in [BUILDQL.md](BUILDQL.md#for-maintainers). Without it, every key of the

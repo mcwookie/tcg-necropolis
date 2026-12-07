@@ -126,6 +126,17 @@ def game_name(game_id: str) -> str:
         return game_id
 
 
-templates.env.globals.update(game_name=game_name, static_url=static_url, thumb_list=thumb_list, side_thumbs=side_thumbs, thumb_url=db.thumb_url, image_url=db.image_url, source_url=SOURCE_URL,
+def card_art(card, pool, plugin) -> str | None:
+    """URL of the card's art crop (tcgnecro/art.py), or None when the game has
+    no art boxes for it or there's no scan."""
+    path = pool.images.get(card.id)
+    box = plugin.art_box(card) if path else None
+    if not box:
+        return None
+    from tcgnecro import art
+    return art.art_url(path, card.rotate, box)
+
+
+templates.env.globals.update(card_art=card_art, game_name=game_name, static_url=static_url, thumb_list=thumb_list, side_thumbs=side_thumbs, thumb_url=db.thumb_url, image_url=db.image_url, source_url=SOURCE_URL,
                              ago=ago, when=when, user_timezone=user_timezone,
                              user_theme=user_theme)

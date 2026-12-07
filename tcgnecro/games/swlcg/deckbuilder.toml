@@ -190,3 +190,23 @@ title = "Traits"
 field = "traits"
 split = ","
 limit = 12
+
+# ---- Card art crops (beside card names; tcgnecro/art.py) --------------------
+# Where the illustration sits: [x, y, width, height] as fractions of the
+# upright card without bleed. Tune with `tcgnecro art-sheet <game>`
+# (docs/DECKBUILDER.md, "Card art").
+
+[art]
+field = "kind"
+default = [0.15, 0.09, 0.78, 0.37]
+
+[art.boxes]
+unit = [0.15, 0.09, 0.78, 0.37]
+event = [0.15, 0.12, 0.78, 0.37]
+enhancement = [0.18, 0.14, 0.70, 0.33]
+fate = [0.08, 0.44, 0.84, 0.395]
+affiliation = [0.10, 0.08, 0.80, 0.37]   # the faction emblem
+
+[art.landscape]
+objective = [0.27, 0.04, 0.46, 0.44]
+mission = [0.27, 0.04, 0.46, 0.44]

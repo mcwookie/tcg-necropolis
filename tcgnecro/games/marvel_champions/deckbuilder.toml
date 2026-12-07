@@ -242,3 +242,31 @@ title = "Traits"
 field = "traits"
 split = "."
 limit = 12
+
+# ---- Card art crops (beside card names; tcgnecro/art.py) --------------------
+# Where the illustration sits: [x, y, width, height] as fractions of the
+# upright card without bleed. Tune with `tcgnecro art-sheet <game>`
+# (docs/DECKBUILDER.md, "Card art").
+
+[art]
+field = "type_code"
+default = [0.18, 0.11, 0.76, 0.35]
+
+[art.boxes]
+hero = [0.18, 0.11, 0.76, 0.35]
+ally = [0.18, 0.11, 0.76, 0.35]
+event = [0.18, 0.11, 0.76, 0.35]
+support = [0.18, 0.11, 0.76, 0.35]
+upgrade = [0.18, 0.11, 0.76, 0.35]
+resource = [0.10, 0.07, 0.80, 0.37]
+villain = [0.19, 0.12, 0.76, 0.35]
+minion = [0.19, 0.12, 0.76, 0.35]
+treachery = [0.10, 0.14, 0.80, 0.37]
+attachment = [0.17, 0.04, 0.78, 0.36]
+environment = [0.12, 0.14, 0.76, 0.35]
+obligation = [0.12, 0.14, 0.76, 0.35]
+
+# Schemes are landscape; their art isn't 3:2, so the crop takes its middle.
+[art.landscape]
+side_scheme = [0.03, 0.24, 0.39, 0.50]
+main_scheme = [0.65, 0.24, 0.31, 0.60]

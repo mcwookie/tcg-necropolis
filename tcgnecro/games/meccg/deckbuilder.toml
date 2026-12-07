@@ -223,3 +223,12 @@ title = "Keywords"
 field = "keywords"
 split = ","
 limit = 12
+
+# ---- Card art crops (beside card names; tcgnecro/art.py) --------------------
+# Where the illustration sits: [x, y, width, height] as fractions of the
+# upright card without bleed. Tune with `tcgnecro art-sheet <game>`
+# (docs/DECKBUILDER.md, "Card art").
+
+[art]
+# Characters, resources, hazards and sites share one art window.
+default = [0.19, 0.13, 0.64, 0.305]

@@ -224,6 +224,20 @@ def cmd_icons(args):
     print(f"Encounter sets without an icon ({len(missing_sets)} of {len(sets)}):", *missing_sets, sep="\n")
 
 
+def cmd_art_sheet(args):
+    from tcgnecro import art
+    overrides = {}
+    for item in args.box or []:
+        key, _, value = item.partition("=")
+        box = art.parse_box(value)
+        if not box:
+            raise SystemExit(f"bad --box {item!r}: want KIND=x,y,w,h (fractions)")
+        overrides[key] = box
+    sheet = art.contact_sheet(args.game, per=args.per, keys=args.kind, overrides=overrides, seed=args.seed)
+    sheet.save(args.out)
+    print(f"wrote {args.out} ({sheet.width}x{sheet.height})")
+
+
 def cmd_serve(args):
     import logging
     import uvicorn
@@ -320,6 +334,15 @@ def main(argv=None):
     q.add_argument("deck_ids", nargs="*", metavar="DECK_ID", help="only these decks (default: every linked deck)")
     q.add_argument("--force", action="store_true", help="replace changes made here since the last sync")
     q.set_defaults(func=cmd_decks_sync)
+
+    p = sub.add_parser("art-sheet", help="sample cards with their art boxes outlined, to tune [art] in deckbuilder.toml")
+    p.add_argument("game")
+    p.add_argument("--out", default="art-sheet.png")
+    p.add_argument("--per", type=int, default=4, help="cards per kind (default 4)")
+    p.add_argument("--kind", action="append", help="only this kind (repeatable)")
+    p.add_argument("--box", action="append", metavar="KIND=x,y,w,h", help="try a box without editing the TOML (repeatable)")
+    p.add_argument("--seed", type=int, default=1, help="pick other sample cards")
+    p.set_defaults(func=cmd_art_sheet)
 
     p = sub.add_parser("serve", help="run the web UI")
     p.add_argument("--host", default="127.0.0.1")

@@ -173,6 +173,27 @@ class DeckbuilderPlugin:
         from tcgnecro import icons
         return icons.icon(self.game_id, name, title, css)
 
+    def art_key(self, card: DeckCard) -> str:
+        """The value of [art] field for this card (attrs, then raw data)."""
+        return art_key(card, self.config.art.field) if self.config.art else ""
+
+    def art_box(self, card: DeckCard):
+        """Where this card's illustration is ([x, y, w, h] fractions of the
+        upright card, tcgnecro/art.py), or None for no art crop. Order: the
+        card's own `art_box` (custom cards), [art.cards], the landscape box
+        for its kind, the box for its kind, [art] default."""
+        from tcgnecro import art
+        cfg = self.config.art
+        if cfg is None:
+            return None
+        value = art_key(card, cfg.field)
+        for box in (card.raw.get("art_box"), cfg.cards.get(card.id),
+                    cfg.landscape.get(value) if card.landscape else None,
+                    cfg.boxes.get(value), cfg.default):
+            if box is not None:
+                return art.valid_box(box)
+        return None
+
     def detail_fields(self, card: DeckCard) -> list[tuple[str, str]]:
         """(label, value) pairs for the card detail view."""
         return []
@@ -211,3 +232,12 @@ class DeckbuilderPlugin:
         """(card_id, copies) to print as proxies. Default: identity + slots."""
         out = [(deck.identity, 1)] if deck.identity else []
         return out + list(deck.slots.items())
+
+
+def art_key(card: DeckCard, field: str) -> str:
+    value = card.get(field)
+    if value is None:
+        value = card.raw.get(field)
+    if isinstance(value, list):
+        value = value[0] if value else None
+    return str(value or "")

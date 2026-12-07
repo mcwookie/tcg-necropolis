@@ -324,6 +324,19 @@ def full_image(image_id: str, r: int = 0):
     return FileResponse(cache, media_type="image/jpeg")
 
 
+@app.get("/art/{image_id:path}")
+def art_crop(image_id: str, b: str, r: int = 0):
+    """A card's illustration, cut out of the scan (tcgnecro/art.py): `b` is
+    the box (x,y,w,h fractions of the upright card), `r` the rotation that
+    makes the card upright. Cached as WebP."""
+    from tcgnecro import art
+    src, r = _collection_file(image_id), _rotation(r)
+    box = art.parse_box(b)
+    if box is None:
+        raise HTTPException(400, "b must be x,y,w,h fractions inside the card")
+    return FileResponse(art.cached(src, r, box), media_type="image/webp")
+
+
 @app.get("/thumb/{image_id:path}")
 def thumb(image_id: str, r: int = 0):
     """A small JPEG of the scan, turned `r` degrees clockwise. The short side
