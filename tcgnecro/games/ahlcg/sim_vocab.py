@@ -13,7 +13,8 @@ from tcgnecro.deckbuilder.effects import Vocabulary
 
 SKILLS = ("willpower", "intellect", "combat", "agility")
 KINDS = ("investigate", "fight", "evade", "treachery")
-TOKENS = {"skull", "cultist", "tablet", "elder_thing", "auto_fail", "elder_sign"}
+TOKENS = {"skull", "cultist", "tablet", "elder_thing", "auto_fail", "elder_sign", "bless", "curse"}
+SYMBOLS = ("skull", "cultist", "tablet", "elder_thing")
 SLOTS = {"hand", "arcane", "accessory", "body", "ally", "tarot"}
 
 
@@ -122,7 +123,7 @@ def better(value, c):
 TEST_KEYS = {
     "action", "skill", "base", "add_skill", "bonus", "auto", "instead", "damage_by_margin", "retry",
     "defeat", "success", "better", "tokens", "keep_if", "refund_use_if", "ready_if", "return_if",
-    "discard_end",
+    "discard_end", "return_tokens",
 }
 
 
@@ -138,9 +139,11 @@ def test_part(value, c):
                  if s not in SKILLS]
     if value.get("add_skill") is not None and value["add_skill"] not in SKILLS:
         problems.append(f"unknown skill '{value['add_skill']}'")
-    for key in ("base", "bonus"):
-        if key in value:
-            problems += [f"{key} {p}" for p in whole(value[key], c)]
+    if "base" in value:
+        problems += [f"base {p}" for p in whole(value["base"], c)]
+    rt = value.get("return_tokens")
+    if rt is not None and not (isinstance(rt, list) and all(x in ("bless", "curse") for x in rt)):
+        problems.append("return_tokens should be a list of bless and/or curse")
     dbm = value.get("damage_by_margin")
     if dbm is not None and not (isinstance(dbm, list) and len(dbm) == 2 and all(isinstance(x, int) for x in dbm)):
         problems.append("damage_by_margin should be [low, high]")
@@ -148,6 +151,8 @@ def test_part(value, c):
     if retry is not None and (not isinstance(retry, dict) or set(retry) != {"bonus"}):
         problems.append("retry should be {\"bonus\": N}")
     out = dict(value)
+    if "bonus" in value:   # a number, or an expression (Radiant Smite: "min(3, bag.bless)")
+        out["bonus"] = c.amount(value["bonus"], ".bonus")
     if "success" in value:
         out["success"] = c.effects(value["success"], ".success")
     if "better" in value:
@@ -164,6 +169,34 @@ def test_part(value, c):
 
 def take(value, c):
     return hurt_map(("damage", "horror"))(value, c)
+
+
+def seal(value, c):
+    """Seal (when this asset enters play): {"tokens": [...] or "any", "except": [...],
+    "max": N, "discard_empty": bool}. Takes the worst of those tokens for you
+    (bless: as many as allowed); they go back in the bag when it leaves play."""
+    if not isinstance(value, dict) or "tokens" not in value:
+        return ["should be an object like {\"tokens\": [\"skull\", \"cultist\"]}"]
+    problems = [f"unknown key '{k}' (use tokens, except, max, discard_empty)" for k in value
+                if k not in ("tokens", "except", "max", "discard_empty")]
+    toks = value["tokens"]
+    if toks != "any":
+        if not isinstance(toks, list):
+            problems.append("tokens should be a list or \"any\"")
+        else:
+            problems += [f"unknown token '{t}'" for t in toks if not token_ok(t)]
+    problems += [f"except: unknown token '{t}'" for t in value.get("except", []) if not token_ok(t)]
+    if "max" in value:
+        problems += whole(value["max"], c)
+    return problems
+
+
+def keep_cost(value, c):
+    """{"when": "turn_end", "resources": 1}: pay it then or discard the card
+    (Protective Incantation, Dark Ritual); "use": 1 spends a use instead."""
+    if not isinstance(value, dict) or value.get("when") not in ("turn_start", "turn_end", "round_start"):
+        return ["should be {\"when\": \"turn_start\", \"turn_end\" or \"round_start\", \"resources\": N}"]
+    return [f"unknown key '{k}' (use when, resources, use)" for k in value if k not in ("when", "resources", "use")]
 
 
 UNTIL = ("next_test", "turn_end", "phase_end", "round_end")
@@ -224,14 +257,19 @@ VOCAB = Vocabulary(
         "attacked": set(),           # after an enemy attack damages you
         "treachery": set(),          # the round's treachery test is about to happen (cancel it)
         "card_played": {"played"},   # after you play another card
+        "commit": TEST,              # this card was just committed, before the token (Promise of Power)
+        "before_reveal": TEST,       # just before revealing a token (Grotesque Statue: best_of)
+        "round_end": set(),          # upkeep (Priest of Two Faiths)
     },
     names={"hand", "resources", "damage", "horror", "health_left", "sanity_left", "uses", "exhausted",
-           "turn", "round", "base", "main_skill", "in_turn", "actions_left"},
+           "turn", "round", "base", "main_skill", "in_turn", "actions_left", "bag", "enemy", "sealed", "difficulty"},
     functions={},
     fact_names=TEST,                 # commit_if reads the test
-    attrs={"test": {"kind", "skill", "passed", "margin", "source", "traits", "token"},
+    attrs={"test": {"kind", "skill", "passed", "margin", "source", "traits", "token", "revealed", "difficulty",
+                    "base", "total"},
            "played": {"traits", "type", "cost", "name", "title"},
-           "turn": HISTORY, "round": HISTORY, "base": set(SKILLS)},
+           "turn": HISTORY, "round": HISTORY, "base": set(SKILLS),
+           "bag": {"bless", "curse", "size"}, "enemy": {"health", "damage", "horror"}},
     costs={
         "actions": whole,            # actions it takes (default 1; 0 for fast abilities)
         "resources": whole,
@@ -249,11 +287,18 @@ VOCAB = Vocabulary(
         "refill": flag, "heal_self": hurt_map(("damage", "horror", "either")),
         "return_to_hand": flag, "discard_self": flag, "end_turn": flag,
         "lasting": lasting, "use_skill": use_skill, "base_to": amount, "no_tokens": flag,
+        # the chaos bag
+        "bless": amount, "curse": amount, "remove_bless": amount, "remove_curse": amount,
+        "release": amount, "bounce": flag, "lose_use": amount,
+        # would_fail: fix the revealed token; before_reveal: reveal more, keep the best
+        "redraw": flag, "cancel_token": flag, "flip_token": flag, "succeed": flag, "best_of": amount,
     },
     facts={
         "counters": counters, "slots": slots, "hand_size": whole, "extra_actions": whole,
         "start_resources": whole, "opening_hand": whole, "opening_play": flag, "cost": whole,
         "play_actions": whole, "discard_end": flag, "icons": icons, "commit_if": expression,
+        "seal": seal, "keep_cost": keep_cost,
+        "empty": lambda v, c: [] if v in ("discard", "hand") else ["should be discard or hand"],
     },
     fields={
         "test": test_part,
@@ -273,3 +318,13 @@ def controls(ctx, traits):
 
 
 VOCAB.functions["controls"] = controls
+
+
+def revealed(ctx, names):
+    """How many of these tokens were revealed in this test (Token of Faith)."""
+    test = ctx.get("test")
+    names = set(names if isinstance(names, (list, tuple, set)) else [names])
+    return sum(1 for t in getattr(test, "revealed", None) or () if t in names)
+
+
+VOCAB.functions["revealed"] = revealed
