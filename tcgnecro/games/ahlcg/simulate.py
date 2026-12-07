@@ -50,8 +50,8 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from tcgnecro.deckbuilder.effects import (EMPTY, WILD, Ability, Context, Entry, LastingEffects, compile_entry,
-                                          resolve, summary)
+from tcgnecro.deckbuilder.effects import (EMPTY, WILD, Ability, Context, Entry, Lasting, LastingEffects,
+                                          compile_entry, resolve, summary)
 from tcgnecro.deckbuilder.effects import run as run_effects
 from tcgnecro.deckbuilder.effects.loader import load_table
 from tcgnecro.deckbuilder.model import Deck, DeckCard, Pool
@@ -233,6 +233,9 @@ class SimCard:
         ab = self.event_ability
         self.event_gains = bool(ab) and (ab.when in ("play", "action") or any(
             e.name in GAINS and not e.dynamic for e in ab.do))
+        # Played (or used) for a lasting boost: the policy weighs these before a test.
+        self.boost_play = ab if ab is not None and ab.when == "play" and _has_lasting(ab.do) else None
+        self.boost_actions = [a for a in self.action_abilities if a.get("use_for") == "boost"]
 
     def relevant(self, action: str) -> float:
         """How much the policy wants this asset in play when its spare
@@ -270,6 +273,10 @@ class SimCard:
                     or (ab.when == "action" and ab.get("use_for") == "resources"):
                 return 2
         return 1 if fx else 0.5
+
+
+def _has_lasting(effects: list) -> bool:
+    return any(e.name == "lasting" for e in effects)
 
 
 def _could(cond, ctx) -> bool:
@@ -468,6 +475,53 @@ class Stats:
         self.lost_assets = Counter()   # assets defeated by damage or horror
 
 
+HISTORY = ("actions", "tests", "passed", "attacks_passed", "evades_passed", "enemies_defeated",
+           "defeated_health", "cards_played", "treacheries")
+
+
+class ArkhamLasting(LastingEffects):
+    """Lasting effects with their amounts fixed when they start (Fight or
+    Flight's X is the horror on you then; Momentum's is that test's margin).
+    Each held item gets `frozen` [(effect, amount)] and `born` (the number of
+    tests started when it began), so "your next skill test" means a test
+    that starts after it."""
+
+    def __init__(self, run):
+        super().__init__()
+        self.run = run
+
+    def add(self, item: Lasting):
+        ctx = item.ctx if item.ctx is not None else self.run.ctx()
+        item.frozen = [(e, e.amount(ctx)) for e in item.effects]
+        item.born = self.run.tests_started
+        super().add(item)
+        self.changed()
+
+    def expire(self, event: str) -> list:
+        gone = super().expire(event)
+        if gone:
+            self.changed()
+        return gone
+
+    def after_test(self, started: int):
+        """A test that was the `started`th has ended: drop "next test" effects
+        that were already held when it began."""
+        if self.items:
+            self.items = [x for x in self.items if not ("next_test" in x.until and x.born < started)]
+            self.changed()
+
+    def changed(self):
+        """Keep Run.no_tok (checked on every pass chance) up to date."""
+        self.run.no_tok = any(e.name == "no_tokens" and e.cond is None for x in self.items for e, _ in x.frozen)
+
+    def effects(self, name: str, ctx):
+        """(amount) of each held effect called `name` whose `if` holds in ctx."""
+        for x in self.items:
+            for e, value in x.frozen:
+                if e.name == name and (e.cond is None or e.cond(ctx)):
+                    yield value
+
+
 class RunContext(Context):
     """What expressions in effects read during a game: the trigger's details
     (vars), then the run's state. `uses` and `exhausted` are the card's own."""
@@ -498,6 +552,18 @@ class RunContext(Context):
             return r.sanity_left()
         if name == "run":
             return r
+        if name == "turn":
+            return r.turn_h
+        if name == "round":
+            return r.round_h
+        if name == "base":
+            return r.s.inv.skills
+        if name == "main_skill":
+            return ACTION_SKILL[r.s.action]
+        if name == "in_turn":
+            return r.in_turn
+        if name == "actions_left":
+            return max(0, r.actions_left - 1) if r.in_turn else 0
         me = v.get("self")
         if name == "uses":
             return me.uses if isinstance(me, InPlay) else 0
@@ -534,7 +600,12 @@ class Run:
         self.reshuffled = False
         self.first_asset: dict[str, int] = {}
         self.first_weakness: dict[str, int] = {}
-        self.lasting = LastingEffects()
+        self.lasting = ArkhamLasting(self)
+        self.no_tok = False        # a lasting "do not reveal chaos tokens" is held (Will to Survive)
+        self.tests_started = 0
+        self.turn_h = dict.fromkeys(HISTORY, 0)    # what happened this turn ("turn.actions")
+        self.round_h = dict.fromkeys(HISTORY, 0)   # ... and this round
+        self.actions_left = 0      # during the turn: actions left, counting the one being taken
         self._handlers = any(c.fx.handler is not None for c in setup.cards)
         self._slots = None         # _slot_state cache
         self._mods = None          # token_mods cache
@@ -844,6 +915,8 @@ class Run:
             self.enemy_damage = 0
             self.defeats += 1
             self.handled += 1
+            self._count("enemies_defeated")
+            self._count("defeated_health", self.s.enemy_health)
             c, ab = self._hand_event("enemy_defeated")   # Evidence! and friends
             if c is not None:
                 self._play_event(c, ab)
@@ -869,6 +942,8 @@ class Run:
         return self._mods
 
     def chance(self, gap: int) -> float:
+        if self.no_tok:
+            return 1.0 if gap >= 0 else 0.0
         return self.s.pass_chance(gap, self.token_mods())
 
     def icons(self, c: SimCard, skill: str, key: str, src=None) -> int:
@@ -886,6 +961,11 @@ class Run:
             n += it["wild"]
         if rules.get("per_damage"):   # Rough: [wild] for every 2 damage on you
             n += -(-self.damage // rules["per_damage"])
+        add = rules.get("add")
+        if add:   # Hardboiled, Calculated Risk, Take the Initiative, Plan of Action
+            ctx = self.ctx(test=TestInfo(kind=key, skill=skill, source=src, traits=_traits(src)))
+            n += sum(resolve(add[k], ctx) for k in (skill, "wild") if k in add)
+            n = max(0, n)
         return n
 
     def _after_play(self, c: SimCard):
@@ -947,10 +1027,15 @@ class Run:
         if c.fx.handler is not None:
             self.handle("enter", [ip])
 
-    def skill_value(self, skill: str, action: str | None) -> int:
-        """Base skill plus constant bonuses from cards in play."""
+    def skill_value(self, skill: str, action: str | None, swap: bool = True) -> int:
+        """Base skill plus constant bonuses from cards in play and lasting
+        effects. `swap`: also consider lasting "use X in place of" effects
+        (Mind over Matter)."""
         v = self.s.inv.skills[skill]
         ctx = None
+        if self.lasting.items:
+            ctx = self.ctx(test=TestInfo(kind=action or "treachery", skill=skill))
+            v = max([v, *self.lasting.effects("base_to", ctx)])
         for ip in self.play:
             abilities = ip.card.constants
             if not abilities:
@@ -966,7 +1051,17 @@ class Run:
                     if e.name != "skill" or (e.cond is not None and not e.cond(ctx)):
                         continue
                     v += (resolve(e.value, ctx) if e.dynamic else e.value).get(skill, 0)
+        if self.lasting.items:
+            ctx.vars["self"] = None
+            lasting = self.lasting
+            v += sum(x.get(skill, 0) for x in lasting.effects("skill", ctx)) + sum(lasting.effects("boost", ctx))
+            if swap:
+                for sub in lasting.effects("use_skill", ctx):
+                    for other, targets in sub.items():
+                        if skill in targets:
+                            v = max(v, self.skill_value(other, action, swap=False))
         return v
+
 
     # ----- choosing how to take an action ----------------------------------------
 
@@ -1168,6 +1263,8 @@ class Run:
         ab = method["ability"] if method else None
         src = (method.get("source") or method.get("event")) if method else None
         key = action or "treachery"
+        self.tests_started += 1
+        started = self.tests_started
         if ab is not None and ab.do:   # the event's effect, or "as an additional cost, take 2 damage"
             self.do(ab.do, me=method.get("source"))
         if t.get("auto"):   # Toe to Toe, Cunning Distraction: no commits, no token
@@ -1189,9 +1286,15 @@ class Run:
                 ip.free -= 1
             if cost.get("exhaust"):
                 ip.exhausted = True
+            rest = [e for e in pab.do if e.name != "boost"]
+            if rest:   # Keen Eye, Matchbox: the boost also lasts
+                self.do(rest, self.ctx(ip, test=TestInfo(kind=key, skill=skill, source=src, traits=_traits(src))))
         if not t.get("auto"):
             mods = dict(self.token_mods())
-            name, mod, auto_fail = self.rng.choice(self.s.bag)
+            if self.no_tok:   # Will to Survive
+                name, mod, auto_fail = None, 0, False
+            else:
+                name, mod, auto_fail = self.rng.choice(self.s.bag)
             total = 0 if auto_fail else max(0, new_value + mod + mods.get(name, 0))
             success = not auto_fail and total >= difficulty
             if not success and not auto_fail and t.get("retry") and method.get("source") \
@@ -1271,22 +1374,37 @@ class Run:
             self.do(rest, tctx)
         if success and action == "evade":
             self.handled += 1
+        self._count("tests")
+        if success:
+            self._count("passed")
+            if action == "fight":
+                self._count("attacks_passed")
+            elif action == "evade":
+                self._count("evades_passed")
+        if self.lasting.items:
+            self.lasting.after_test(started)
         if self._handlers:
             self.handle("after_test", [ip for ip in self.play if ip.card.fx.handler is not None],
                         self.ctx(test=info, token=name))
         self._after_test(info)
         return success, margin
 
+    def _count(self, what: str, n: int = 1):
+        self.turn_h[what] += n
+        self.round_h[what] += n
+
     def _after_test(self, info: TestInfo):
         """Events played after a test passes or fails ("Look what I found!",
         Belly of the Beast)."""
-        c, ab = self._hand_event("after_test", self.ctx(test=info))
+        c, ab = self._hand_event("after_test", self.ctx(test=info),
+                                 lambda c, a: not _has_lasting(a.do) or (self.in_turn and self.actions_left > 1))
         if c is not None:
             self._play_event(c, ab)
 
     def _play_event(self, c: SimCard, ab: Ability | None = None, ctx=None):
         self.hand.remove(c)
         self.resources -= c.cost
+        self._count("cards_played")
         self.discard.append(c)
         self._after_play(c)
         ab = ab or c.event_ability
@@ -1300,10 +1418,13 @@ class Run:
     def round_(self, r: int):
         self.round = r
         s, st = self.s, self.stats
+        self.round_h = dict.fromkeys(HISTORY, 0)
+        self.turn_h = dict.fromkeys(HISTORY, 0)
         if self.defeated:   # the game is over for this investigator
             self._record(r)
             return
         if r > 1 and s.treachery:   # mythos: one treachery test
+            self.round_h["treacheries"] += 1
             ward, ab = self._hand_event("treachery")
             if ward:   # Ward of Protection: cancel it
                 self._play_event(ward, ab)
@@ -1332,6 +1453,7 @@ class Run:
         self.end_turn = False
         self.in_turn = True
         self.handled = 0
+        self.turn_h = dict.fromkeys(HISTORY, 0)
         for _ in range(30):   # a turn is never this long; this only guards against loops
             if actions <= 0:   # Quick Thinking and the like
                 actions, self.bonus_actions = self.bonus_actions, 0
@@ -1344,8 +1466,13 @@ class Run:
                 st.actions["weakness"] += lost
                 continue
             self.free_plays()
+            self.actions_left = actions
             actions -= self.take_action(actions)
         self.in_turn = False
+        self.actions_left = 0
+        if self.lasting.items:
+            self.lasting.expire("turn_end")
+            self.lasting.expire("phase_end")
         self.free_plays()
         # enemy phase
         if not self.defeated and self._attacks():
@@ -1358,6 +1485,7 @@ class Run:
         if gone:
             self._changed()
         self.lasting.expire("round_end")
+        self.lasting.expire("phase_end")
         # upkeep
         for ip in self.play:
             ip.exhausted = False
@@ -1432,7 +1560,25 @@ class Run:
         ab = c.event_ability
         if c.type != "event" or ab is None or ab.when != "play" or not ab.do or c.cost > self.resources:
             return False
-        play = _do_summary(ab.do)
+        if c.boost_play is not None:   # weighed before a test instead (_boost)
+            return False
+        if ab.cond is not None or not ab.plain:   # "play only as your first action", "1 per action this turn"
+            ctx = self.ctx()
+            if ab.cond is not None and not ab.cond(ctx):
+                return False
+            if any(e.name == "end_turn" for e in ab.do):   # Pay Day: only as the last action
+                if not self.in_turn or self.actions_left > 1:
+                    return False
+            play = dict(_do_summary(ab.do))
+            for name in ("resources", "draw", "clues", "damage"):
+                if name not in play:
+                    n = _amount(ab.do, name, ctx)
+                    if n:
+                        play[name] = n
+            if play.get("draw", 0) < 2 and len(self.hand) > 1:   # Second Wind: a draw action's worth isn't enough
+                play.pop("draw", None)
+        else:
+            play = _do_summary(ab.do)
         if play.get("clues") and self.s.action == "investigate" or play.get("damage") and self.s.action == "fight":
             return True
         if play.get("draw") and len(self.hand) <= 5:
@@ -1454,6 +1600,7 @@ class Run:
         self._changed()
         self.hand.remove(c)
         self.resources -= c.cost
+        self._count("cards_played")
         self._enter(c)
         self._after_play(c)
 
@@ -1474,7 +1621,13 @@ class Run:
 
     def take_action(self, actions_left: int) -> int:
         """Take one action (or a multi-action ability). Returns actions used."""
+        used = self._take_action(actions_left)
+        self._count("actions", used - 1)   # the first was counted as it began
+        return used
+
+    def _take_action(self, actions_left: int) -> int:
         s, st = self.s, self.stats
+        self._count("actions")   # "including this one"
         assets = self._wanted_assets()
         c = next((c for c in assets if c.cost <= self.resources), None)
         if c:
@@ -1509,6 +1662,9 @@ class Run:
             self.resources += 1
             st.actions["resource"] += 1
             return 1
+        if self._boost(actions_left):   # Encyclopedia: an action spent on a lasting boost
+            st.actions["boost"] += 1
+            return 1
         m = self.best_method(s.action, s.difficulty, actions_left)
         cost = m["ability"].cost.get("actions", 1) if m["ability"] else 1
         if m.get("event"):
@@ -1525,6 +1681,93 @@ class Run:
             back = rif is not None and rif(self.ctx(test=TestInfo(kind=s.action, passed=success, margin=margin)))
             (self.hand if back else self.discard).append(m["event"])
         return cost
+
+    # ----- lasting boosts --------------------------------------------------------------
+
+    def _lasting_of(self, ab: Ability, ctx) -> list:
+        """The lasting effects an ability would start, as held items (not yet held)."""
+        out = []
+        for e in ab.do:
+            if e.name == "lasting" and (e.cond is None or e.cond(ctx)):
+                item = Lasting(e.value["do"], set(e.value["until"]), None, ctx)
+                item.frozen = [(x, x.amount(ctx)) for x in item.effects]
+                item.born = self.tests_started
+                out.append(item)
+        return out
+
+    def _with(self, items: list, fn):
+        """fn() with these lasting items held for a moment."""
+        saved = self.lasting.items
+        self.lasting.items = saved + items
+        self.lasting.changed()
+        try:
+            return fn()
+        finally:
+            self.lasting.items = saved
+            self.lasting.changed()
+
+    def _boost(self, actions_left: int) -> bool:
+        """Before a test action: play fast events (On the Beat, Mind over
+        Matter, Will to Survive...) or use an action ability (Encyclopedia)
+        whose lasting effect pays for itself over the tests left this turn.
+        Plays every fast one that's worth it; returns True if an action was
+        spent."""
+        s = self.s
+        if not self.in_turn:
+            return False
+
+        def p_now():
+            m = self.best_method(s.action, s.difficulty, actions_left)
+            return 1.0 if m["test"].get("auto") else self.chance(m["value"] - s.difficulty)
+
+        def tests_boosted(items, k):
+            return min(1, k) if all("next_test" in x.until for x in items) else k
+
+        played = True
+        while played:   # several fast boosts can stack
+            played = False
+            p0 = None
+            for c in self.hand:
+                ab = c.boost_play
+                if ab is None or not c.fast or c.cost > self.resources:
+                    continue
+                ctx = self.ctx()
+                if not ab.ok(ctx):
+                    continue
+                items = self._lasting_of(ab, ctx)
+                if not items:
+                    continue
+                if p0 is None:
+                    p0 = p_now()
+                gain = tests_boosted(items, actions_left) * (self._with(items, p_now) - p0)
+                gain += WEIGHTS["draw"] * _do_summary(ab.do).get("draw", 0)
+                if gain >= 0.3 + 0.1 * c.cost:
+                    self._play_event(c, ab, ctx)
+                    played = True
+                    break
+        if actions_left < 2:
+            return False
+        p0 = None
+        for ip in self.play:
+            for ab in ip.card.boost_actions:
+                if ab.cost.get("actions", 1) != 1 or not self.can_pay(ab, ip):
+                    continue
+                ctx = self.ctx(ip)
+                if not ab.ok(ctx):
+                    continue
+                items = self._lasting_of(ab, ctx)
+                if not items:
+                    continue
+                if p0 is None:
+                    p0 = p_now()
+                k = actions_left - 1
+                n = tests_boosted(items, k)
+                p1 = self._with(items, p_now)
+                if n * p1 + (k - n) * p0 - actions_left * p0 > 0.05:
+                    self.pay(ab, ip)
+                    self.do(ab.do, ctx)
+                    return True
+        return False
 
     # ----- probing ------------------------------------------------------------------
 
@@ -1761,6 +2004,8 @@ def build_report(setup: Setup, st: Stats, values: dict) -> SimReport:
     # Resources and actions
     names = [("play", "Playing cards"), ("draw", "Drawing"), ("resource", "Gaining resources"),
              ("heal", "Healing"), ("test", f"Tests ({action_label})"), ("weakness", "Lost to weaknesses")]
+    if st.actions["boost"]:
+        names.insert(4, ("boost", "Lasting boosts (Encyclopedia...)"))
     sections.append(SimSection("Resources and actions", [
         SimStats([("Turns with an asset you can't afford", f"{st.stuck / turns * 100:.0f}%", None)]),
         SimChart("Resources at the start of each turn", rounds, [band("Resources", st.resources)],

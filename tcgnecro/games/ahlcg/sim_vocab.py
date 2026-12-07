@@ -83,8 +83,8 @@ def slots(value, c):
 def icons(value, c):
     if not isinstance(value, dict):
         return ["should be an object"]
-    problems = [f"unknown key '{k}' (use from, when, traits, per_damage)" for k in value
-                if k not in ("from", "when", "traits", "per_damage")]
+    problems = [f"unknown key '{k}' (use from, when, traits, per_damage, add)" for k in value
+                if k not in ("from", "when", "traits", "per_damage", "add")]
     for target, source in value.get("from", {}).items():
         if target not in SKILLS + ("wild",) or (source not in SKILLS and source != "lowest_other"):
             problems.append(f"from: '{target}': '{source}' isn't a skill (or lowest_other)")
@@ -94,7 +94,15 @@ def icons(value, c):
         problems.append("traits: should be {\"traits\": [...], \"wild\": N}")
     if "per_damage" in value:
         problems += whole(value["per_damage"], c)
-    return problems
+    out = dict(value)
+    add = value.get("add")
+    if add is not None:
+        if not isinstance(add, dict):
+            problems.append("add: should be an object like {\"wild\": \"turn.actions\"}")
+        else:
+            problems += [f"add: '{k}' isn't a skill (or wild)" for k in add if k not in SKILLS + ("wild",)]
+            out["add"] = {k: c.amount(v, f".add.{k}") for k, v in add.items()}
+    return problems, out
 
 
 def tokens_effects(value, c):
@@ -158,9 +166,43 @@ def take(value, c):
     return hurt_map(("damage", "horror"))(value, c)
 
 
+UNTIL = ("next_test", "turn_end", "phase_end", "round_end")
+LASTING_EFFECTS = {"skill", "boost", "use_skill", "base_to", "no_tokens"}
+
+
+def lasting(value, c):
+    """{"until": "round_end", "do": [effects]}: effects that hold for a while.
+    Their `if` is checked at each test (it can read `test`); amounts are
+    worked out when the lasting effect starts."""
+    if not isinstance(value, dict) or set(value) != {"until", "do"}:
+        return ["should be {\"until\": ..., \"do\": [...]}"], value
+    until = value["until"] if isinstance(value["until"], list) else [value["until"]]
+    problems = [f"until: '{u}' should be one of {', '.join(UNTIL)}" for u in until if u not in UNTIL]
+    saved = c._names
+    c._names = saved | TEST
+    try:
+        do = c.effects(value["do"], ".do")
+    finally:
+        c._names = saved
+    problems += [f"do: '{e.name}' can't be lasting (use {', '.join(sorted(LASTING_EFFECTS))})"
+                 for e in do if e.name not in LASTING_EFFECTS]
+    problems += ["do: no_tokens can't have an 'if'" for e in do if e.name == "no_tokens" and e.cond is not None]
+    return problems, {"until": until, "do": do}
+
+
+def use_skill(value, c):
+    """{"intellect": ["combat", "agility"]}: use intellect in place of those."""
+    if not isinstance(value, dict) or not all(isinstance(v, list) for v in value.values()):
+        return ["should be an object like {\"intellect\": [\"combat\", \"agility\"]}"]
+    return [f"unknown skill '{s}'" for k, v in value.items() for s in [k, *v] if s not in SKILLS]
+
+
 # ----- the vocabulary --------------------------------------------------------------------
 
 TEST = {"test"}
+# What happened this turn / this round (Run.turn_h, Run.round_h).
+HISTORY = {"actions", "tests", "passed", "attacks_passed", "evades_passed", "enemies_defeated",
+           "defeated_health", "cards_played", "treacheries"}
 VOCAB = Vocabulary(
     game="ahlcg",
     triggers={
@@ -183,11 +225,13 @@ VOCAB = Vocabulary(
         "treachery": set(),          # the round's treachery test is about to happen (cancel it)
         "card_played": {"played"},   # after you play another card
     },
-    names={"hand", "resources", "damage", "horror", "health_left", "sanity_left", "uses", "exhausted"},
+    names={"hand", "resources", "damage", "horror", "health_left", "sanity_left", "uses", "exhausted",
+           "turn", "round", "base", "main_skill", "in_turn", "actions_left"},
     functions={},
     fact_names=TEST,                 # commit_if reads the test
     attrs={"test": {"kind", "skill", "passed", "margin", "source", "traits", "token"},
-           "played": {"traits", "type", "cost", "name", "title"}},
+           "played": {"traits", "type", "cost", "name", "title"},
+           "turn": HISTORY, "round": HISTORY, "base": set(SKILLS)},
     costs={
         "actions": whole,            # actions it takes (default 1; 0 for fast abilities)
         "resources": whole,
@@ -204,9 +248,7 @@ VOCAB = Vocabulary(
         "cancel_attack": flag, "cancel_treachery": flag,
         "refill": flag, "heal_self": hurt_map(("damage", "horror", "either")),
         "return_to_hand": flag, "discard_self": flag, "end_turn": flag,
-        # No "lasting" yet: the core holds lasting effects (Run.lasting, expired at
-        # round end), but nothing here reads them, so no card may use one until the
-        # simulator applies them.
+        "lasting": lasting, "use_skill": use_skill, "base_to": amount, "no_tokens": flag,
     },
     facts={
         "counters": counters, "slots": slots, "hand_size": whole, "extra_actions": whole,
@@ -216,7 +258,7 @@ VOCAB = Vocabulary(
     fields={
         "test": test_part,
         "free": whole,               # free uses each round of a during_test ability with a cost
-        "use_for": lambda v, c: [] if v in ("resources", "heal") else ["should be resources or heal"],
+        "use_for": lambda v, c: [] if v in ("resources", "heal", "boost") else ["should be resources, heal or boost"],
     },
 )
 

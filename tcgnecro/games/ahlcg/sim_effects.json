@@ -219,7 +219,7 @@
   "01066": {"name": "Blinding Light", "abilities": [{"when": "action", "cost": {"play": true}, "test": {"action": "evade", "skill": "willpower", "success": [{"damage": 1}]}}]},
   "01069": {"name": "Blinding Light", "abilities": [{"when": "action", "cost": {"play": true}, "test": {"action": "evade", "skill": "willpower", "success": [{"damage": 2}]}}]},
   "01022": {"name": "Evidence!", "abilities": [{"when": "enemy_defeated", "cost": {"play": true}, "do": [{"clues": 1}]}]},
-  "60120": {"name": "Evidence!", "abilities": [{"when": "enemy_defeated", "cost": {"play": true}, "do": [{"clues": 1}]}]},
+  "60120": {"name": "Evidence!", "abilities": [{"when": "enemy_defeated", "cost": {"play": true}, "do": [{"clues": 1}, {"clues": 1, "if": "turn.defeated_health >= 4"}]}]},
   "01080": {"name": "Lucky!", "abilities": [{"when": "would_fail", "cost": {"play": true}, "do": [{"rescue": 2}]}]},
   "01084": {"name": "Lucky!", "abilities": [{"when": "would_fail", "cost": {"play": true}, "do": [{"rescue": 2}, {"draw": 1}]}]},
   "60528": {"name": "Lucky!", "abilities": [{"when": "would_fail", "cost": {"play": true}, "do": [{"rescue": 3}, {"draw": 1}]}]},
@@ -267,8 +267,11 @@
     {"when": "action", "test": {"action": "fight", "bonus": 1}},
     {"when": "action", "cost": {"discard_self": true}, "test": {"action": "fight", "bonus": 1, "success": [{"damage": 1}]}}
   ]},
-  "12088": {"name": "Hand-Crank Flashlight", "abilities": [{"when": "action", "test": {"action": "investigate", "bonus": 1}}]},
-  "02185": {"name": "Keen Eye", "note": "The bonus lasts the phase in the real game; here it's bought per test.", "abilities": [{"when": "during_test", "if": "test.skill ?? ['intellect', 'combat']", "cost": {"resources": 2}, "do": [{"boost": 1}]}]},
+  "12088": {"name": "Hand-Crank Flashlight", "note": "Never discarded for -1 shroud.", "abilities": [{"when": "action", "test": {"action": "investigate", "bonus": 1}}]},
+  "02185": {"name": "Keen Eye", "abilities": [
+    {"when": "during_test", "if": "test.skill == 'intellect'", "cost": {"resources": 2}, "do": [{"boost": 1}, {"lasting": {"until": "phase_end", "do": [{"skill": {"intellect": 1}}]}}]},
+    {"when": "during_test", "if": "test.skill == 'combat'", "cost": {"resources": 2}, "do": [{"boost": 1}, {"lasting": {"until": "phase_end", "do": [{"skill": {"combat": 1}}]}}]}
+  ]},
   "02193": {"name": "Scrapper", "abilities": [{"when": "during_test", "if": "test.skill ?? ['combat', 'agility']", "cost": {"resources": 1}, "do": [{"boost": 1}]}]},
   "02008": {"name": "Search for the Truth", "note": "Assumes 2 clues on Rex Murphy.", "abilities": [{"when": "play", "do": [{"draw": 2}]}]},
   "02010": {"name": "Jenny's Twin .45s", "note": "Played with X = 4.", "cost": 4, "counters": {"uses": 4}, "abilities": [{"when": "action", "cost": {"use": 1}, "test": {"action": "fight", "bonus": 2, "success": [{"damage": 1}]}}]},
@@ -435,7 +438,7 @@
   "98005": {"name": "Mysteries Remain", "abilities": [{"when": "play", "do": [{"clues": 1}]}]},
   "03192": {"name": "Archaic Glyphs", "note": "Only the first extra clue (succeeding by 2) is modelled.", "counters": {"uses": 3}, "abilities": [{"when": "action", "cost": {"use": 1}, "test": {"action": "investigate", "better": {"by": 2, "do": [{"clues": 1}]}}}]},
   "03194": {"name": "Cheap Shot", "abilities": [{"when": "action", "cost": {"play": true}, "test": {"action": "fight", "add_skill": "agility"}}]},
-  "03266": {"name": "Arcane Insight", "note": "-2 shroud is modelled as +2 skill on one investigation per round.", "counters": {"uses": 3}, "abilities": [{"when": "during_test", "if": "test.skill ?? ['intellect', 'willpower', 'agility', 'combat'] & test.kind ?? ['investigate']", "cost": {"use": 1, "exhaust": true}, "do": [{"boost": 2}], "limit": {"per": "test", "max": 1}}]},
+  "03266": {"name": "Arcane Insight", "note": "-2 shroud is modelled as +2 skill while investigating.", "counters": {"uses": 3}, "abilities": [{"when": "during_test", "if": "test.kind == 'investigate'", "cost": {"use": 1, "exhaust": true}, "do": [{"boost": 2}, {"lasting": {"until": "turn_end", "do": [{"boost": 2, "if": "test.kind == 'investigate'"}]}}], "limit": {"per": "test", "max": 1}}]},
   "03268": {"name": "Suggestion", "counters": {"uses": 3}, "abilities": [
     {"when": "action", "cost": {"use": 1, "exhaust": true}, "test": {"action": "evade", "add_skill": "willpower", "refund_use_if": "test.passed & test.margin >= 2"}},
     {"when": "enemy_attack", "cost": {"use": 1}, "do": [{"cancel_attack": true}]}
@@ -536,7 +539,10 @@
   "04106": {"name": "Shrewd Analysis", "note": "Deckbuilding only."},
   "04109": {"name": "Arcane Research", "note": "Campaign only."},
   "04112": {"name": "Stunning Blow", "note": "Evading after an attack isn't simulated."},
-  "07152": {"name": "Keen Eye", "note": "The bonus lasts the phase in the real game; here it's bought per test.", "abilities": [{"when": "during_test", "if": "test.skill ?? ['intellect', 'combat']", "cost": {"resources": 2}, "do": [{"boost": 1}]}]},
+  "07152": {"name": "Keen Eye", "abilities": [
+    {"when": "during_test", "if": "test.skill == 'intellect'", "cost": {"resources": 2}, "do": [{"boost": 1}, {"lasting": {"until": "phase_end", "do": [{"skill": {"intellect": 1}}]}}]},
+    {"when": "during_test", "if": "test.skill == 'combat'", "cost": {"resources": 2}, "do": [{"boost": 1}, {"lasting": {"until": "phase_end", "do": [{"skill": {"combat": 1}}]}}]}
+  ]},
   "07157": {"name": "Under Surveillance", "note": "Enemies moving aren't simulated."},
   "07121": {"name": "Mariner's Compass", "note": "The extra clue with an empty resource pool isn't modelled.", "abilities": [
     {"when": "action", "cost": {"exhaust": true}, "test": {"action": "investigate"}},
@@ -746,5 +752,30 @@
   "09056": {"name": "Surgical Kit", "note": "The supplies' extra healing isn't modelled.", "abilities": [{"when": "action", "cost": {"actions": 2}, "do": [{"heal": {"damage": 3}}], "use_for": "heal"}]},
   "09071": {"name": "Stylish Coat", "note": "Its ability isn't modelled; it soaks damage and horror."},
   "03198": {"name": "Madame Labranche", "note": "Her abilities aren't modelled; she soaks damage and horror."},
-  "98017": {"name": "Molly Maxwell", "note": "Her ability isn't modelled; she soaks damage and horror."}
+  "98017": {"name": "Molly Maxwell", "note": "Her ability isn't modelled; she soaks damage and horror."},
+  "60173": {"name": "On the Beat", "note": "Played at the start of your turn (before your first action's test).", "abilities": [{"when": "play", "if": "turn.actions <= 1", "do": [{"lasting": {"until": "turn_end", "do": [{"boost": 3, "if": "test.kind == 'investigate'"}]}}]}]},
+  "07263": {"name": "The Stygian Eye", "note": "Curse tokens aren't simulated, so it costs 10.", "abilities": [{"when": "play", "do": [{"lasting": {"until": "round_end", "do": [{"boost": 3}]}}]}]},
+  "03155": {"name": "Fight or Flight", "note": "X is the horror on you when you play it.", "abilities": [{"when": "play", "do": [{"lasting": {"until": "round_end", "do": [{"skill": {"combat": "horror", "agility": "horror"}}]}}]}]},
+  "05281": {"name": "Trial by Fire", "note": "Sets the skill your actions use.", "abilities": [{"when": "play", "do": [{"lasting": {"until": "turn_end", "do": [{"base_to": 5, "if": "test.skill == main_skill"}]}}]}]},
+  "54010": {"name": "Trial by Fire", "note": "Always sets the skill your actions use to 7 (never each skill to 5).", "abilities": [{"when": "play", "do": [{"lasting": {"until": "turn_end", "do": [{"base_to": 7, "if": "test.skill == main_skill"}]}}]}]},
+  "01036": {"name": "Mind over Matter", "note": "The test stays a combat or agility test for committing cards.", "abilities": [{"when": "play", "do": [{"lasting": {"until": "round_end", "do": [{"use_skill": {"intellect": ["combat", "agility"]}}]}}]}]},
+  "60226": {"name": "Mind over Matter", "note": "Adds your base intellect.", "abilities": [{"when": "play", "do": [{"lasting": {"until": "round_end", "do": [{"skill": {"combat": "base.intellect", "agility": "base.intellect"}}]}}, {"draw": 1}]}]},
+  "01042": {"name": "Encyclopedia", "note": "Boosts the skill your actions use.", "abilities": [{"when": "action", "use_for": "boost", "cost": {"exhaust": true}, "do": [{"lasting": {"until": "phase_end", "do": [{"boost": 2, "if": "test.skill == main_skill"}]}}]}]},
+  "60208": {"name": "Encyclopedia", "note": "Boosts the skill your actions use.", "counters": {"uses": 5}, "abilities": [{"when": "action", "use_for": "boost", "cost": {"exhaust": true, "use": 1}, "do": [{"lasting": {"until": "phase_end", "do": [{"boost": 2, "if": "test.skill == main_skill"}]}}]}]},
+  "60515": {"name": "Grit Your Teeth", "abilities": [{"when": "after_test", "if": "not test.passed", "cost": {"play": true}, "do": [{"lasting": {"until": "round_end", "do": [{"boost": 1}]}}]}]},
+  "06115": {"name": "Momentum", "note": "-X difficulty is modelled as +X skill.", "abilities": [{"when": "committed", "if": "test.passed", "do": [{"lasting": {"until": ["next_test", "phase_end"], "do": [{"boost": "min(test.margin, 3)"}]}}]}]},
+  "01085": {"name": "Will to Survive", "abilities": [{"when": "play", "do": [{"lasting": {"until": "turn_end", "do": [{"no_tokens": true}]}}]}]},
+  "60512": {"name": "Will to Survive", "abilities": [{"when": "play", "do": [{"lasting": {"until": ["next_test", "turn_end"], "do": [{"no_tokens": true}]}}]}]},
+  "04307": {"name": "Pnakotic Manuscripts", "note": "Revelation tests aren't simulated.", "counters": {"uses": 3}, "abilities": [{"when": "action", "use_for": "boost", "cost": {"use": 1}, "do": [{"lasting": {"until": ["next_test", "round_end"], "do": [{"no_tokens": true}]}}]}]},
+  "10108": {"name": "Matchbox", "note": "-1 shroud is modelled as +1 skill while investigating.", "counters": {"uses": 3}, "abilities": [{"when": "during_test", "if": "test.kind == 'investigate'", "cost": {"use": 1, "exhaust": true}, "do": [{"boost": 1}, {"lasting": {"until": "turn_end", "do": [{"boost": 1, "if": "test.kind == 'investigate'"}]}}], "limit": {"per": "test", "max": 1}}]},
+  "11025": {"name": "Hardboiled", "icons": {"add": {"combat": "round.attacks_passed", "wild": "round.attacks_passed"}}},
+  "09070": {"name": "Calculated Risk", "note": "Only committed on your last action, since it ends your turn.", "icons": {"add": {"wild": "turn.actions"}}, "commit_if": "in_turn & test.kind != 'treachery' & actions_left == 0", "abilities": [{"when": "committed", "do": [{"end_turn": true}]}]},
+  "04150": {"name": "Take the Initiative", "icons": {"add": {"wild": "1 - turn.actions"}}, "commit_if": "in_turn & test.kind != 'treachery'"},
+  "07024": {"name": "Plan of Action", "icons": {"add": {"willpower": "pick(turn.actions <= 1, 1, 0)", "agility": "pick(turn.actions <= 1, 1, 0)", "combat": "pick(turn.actions >= 3, 1, 0)", "intellect": "pick(turn.actions >= 3, 1, 0)"}}, "abilities": [{"when": "committed", "if": "test.passed & turn.actions == 2", "do": [{"draw": 1}]}]},
+  "04233": {"name": "Pay Day", "note": "Played as your last action.", "abilities": [{"when": "play", "do": [{"resources": "turn.actions"}, {"end_turn": true}]}]},
+  "60357": {"name": "Center Stage", "counters": {"uses": 3}, "abilities": [{"when": "during_test", "cost": {"use": 1, "exhaust": true}, "do": [{"boost": "round.actions"}], "limit": {"per": "test", "max": 1}}]},
+  "04149": {"name": "Second Wind", "abilities": [{"when": "play", "if": "turn.actions == 1", "do": [{"heal": {"damage": 1}}, {"heal": {"damage": 1}, "if": "round.treacheries > 0"}, {"draw": 1}]}]},
+  "10032": {"name": "Second Wind", "abilities": [{"when": "play", "if": "turn.actions == 1", "do": [{"heal": {"damage": 2}}, {"heal": {"damage": 1}, "if": "round.treacheries > 0"}, {"draw": 1}]}]},
+  "11024": {"name": "Ready for Anything", "note": "Enemies aren't drawn, so it always draws 1.", "abilities": [{"when": "play", "if": "turn.actions == 1", "do": [{"draw": 1}, {"heal": {"horror": 1}}]}]},
+  "04304": {"name": "Kerosene", "counters": {"uses": 3}, "abilities": [{"when": "action", "use_for": "heal", "if": "round.enemies_defeated > 0", "cost": {"use": 1, "exhaust": true}, "do": [{"heal": {"horror": 2}}]}]}
 }

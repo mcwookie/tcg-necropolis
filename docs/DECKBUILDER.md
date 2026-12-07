@@ -576,7 +576,8 @@ the obligation and nemesis, and the web page).
 
 `tests/test_ahlcg_simulate.py` covers the Arkham deck simulator: chaos bag parsing and
 pass chances, the effects table, its checks, old-format conversion and server overrides,
-repeatable runs, the commit policy, and the Simulate page. `tests/test_sim_golden.py`
+repeatable runs, the commit policy, and the Simulate page; `tests/test_ahlcg_lasting.py`
+covers lasting effects and "this turn / this round" conditions. `tests/test_sim_golden.py`
 runs 38 real decks and compares the reports' fingerprints with stored ones, so engine
 refactors can't change results unnoticed. `tests/test_effects_core.py` covers the
 effects core with a small Marvel Champions vocabulary as the second game.

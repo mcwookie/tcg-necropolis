@@ -171,7 +171,7 @@ upgrades, bless and curse tokens, trauma.
 Every card counts for its skill icons (wild icons count for every skill), its cost and
 its slots. That's enough for skill cards with no text, like Unexpected Courage. Cards
 whose text does more get their effects from a table,
-`tcgnecro/games/ahlcg/sim_effects.json`, keyed by ArkhamDB code. It has about 560
+`tcgnecro/games/ahlcg/sim_effects.json`, keyed by ArkhamDB code. It has about 590
 cards: weapons and tools, bonus assets, the "spend 1 resource: +1" assets, draw and
 resource events, the commit-for-a-reward skills, healing, soak, cancels, and so on.
 Some entries only carry a `note`, for cards whose text is about something the simulator
@@ -252,7 +252,7 @@ a moment, possibly for a cost, possibly only if a condition holds).
 | `limit` | `{"per": "test", "max": 3}`: at most this many times per `test`, `turn`, `round` or `phase` |
 | `test` | `action` abilities only: the skill test it makes (below) |
 | `free` | `during_test` abilities: this many uses a round don't pay the cost (level 4 talents) |
-| `use_for` | `action` abilities with no test: `resources` (Dario El-Amin) or `heal` (First Aid), so the player knows when it's worth an action |
+| `use_for` | `action` abilities with no test: `resources` (Dario El-Amin), `heal` (First Aid) or `boost` (a `lasting` boost: Encyclopedia), so the player knows when it's worth an action |
 
 **Moments** (`when`):
 
@@ -301,6 +301,39 @@ second ability).
 | `heal_self` | `{"heal_self": {"horror": 1}}` | Heal damage or horror on this asset |
 | `return_to_hand` | `{"return_to_hand": true}` | `committed`: this skill goes back to your hand |
 | `discard_self`, `end_turn` | `{"end_turn": true}` | Discard this card; your turn ends |
+| `lasting` | `{"lasting": {"until": "round_end", "do": [{"boost": 1}]}}` | Effects that hold for a while (below) |
+
+**Lasting effects** hold until one of their `until` moments: `next_test` (the next
+skill test you start; Momentum, Will to Survive level 0), `turn_end`, `phase_end` or
+`round_end`. A list means whichever comes first: Momentum's
+`["next_test", "phase_end"]`. Only the investigation phase has your turn, so `turn_end`
+and `phase_end` both end with it (and `phase_end` also at the end of the round). Inside
+`do`, these effects can last:
+
+| Effect | Example | Meaning |
+|---|---|---|
+| `skill` | `{"skill": {"combat": "horror"}}` | +N to a skill (Fight or Flight) |
+| `boost` | `{"boost": 3, "if": "test.kind == 'investigate'"}` | +N to every test its `if` allows (On the Beat; the Stygian Eye with no `if`) |
+| `use_skill` | `{"use_skill": {"intellect": ["combat", "agility"]}}` | Use intellect's value in place of those skills (Mind over Matter) |
+| `base_to` | `{"base_to": 5, "if": "test.skill == main_skill"}` | That skill's base value becomes at least 5 (Trial by Fire) |
+| `no_tokens` | `{"no_tokens": true}` | Tests reveal no chaos token (Will to Survive); can't have an `if` |
+
+Each lasting effect's `if` is checked at each test and can read `test`; its amounts
+are worked out when it starts, so Fight or Flight's X is the horror on you when you
+play it and Momentum's is the margin of the test it was committed to. Cards that
+lower a location's shroud are written as `boost` while investigating (Matchbox,
+Arcane Insight). A `during_test` ability can start one too: Keen Eye's
+`[{"boost": 1}, {"lasting": {"until": "phase_end", "do": [{"skill": {"intellect": 1}}]}}]`
+helps this test and the rest of the phase.
+
+The player plays a fast event that starts a lasting effect (On the Beat, Mind over
+Matter, Trial by Fire...) right before a test action, when the extra chance of passing
+over the tests left in the turn (one test for `next_test`) is worth the card. It spends
+an action on one like Encyclopedia when the boosted tests left are worth more than the
+test it gives up. Grit Your Teeth and others played after a failed test wait until
+there are actions left to use them on. The chance-to-pass table is measured at the
+start of each turn, before any of these are played, so it only shows a lasting boost
+that is still held then; the progress figures show the rest.
 
 An amount can be an expression instead of a number: Spiritual Intuition boosts by
 `"pick(test.traits ?? ['Spell', 'Ritual'], 2, 1)"`, and "I've had worse…" gains
@@ -346,7 +379,7 @@ An ability's own `do` happens when it's used, before the test: Blood Eclipse's
 | `play_actions` | `2` | Actions it takes to play (Bank Job) |
 | `discard_end` | `true` | Discarded at the end of the round it's played |
 | `commit_if` | `"sanity_left <= 3"` | Only commit this skill when this holds (Desperate Search; Inquiring Mind: `"test.kind == 'investigate'"`) |
-| `icons` | `{"from": {"combat": "agility"}}` | Icons equal to a skill (Defensive Stance; `{"wild": "lowest_other"}` for Savant). Also `when` (`{"investigate": 2}` or `{"any": 2}` extra wild icons: Gumption), `traits` (`{"traits": ["Item"], "wild": 2}`: Armed to the Teeth), `per_damage` (one wild icon per this much damage on you: Rough) |
+| `icons` | `{"from": {"combat": "agility"}}` | Icons equal to a skill (Defensive Stance; `{"wild": "lowest_other"}` for Savant). Also `when` (`{"investigate": 2}` or `{"any": 2}` extra wild icons: Gumption), `traits` (`{"traits": ["Item"], "wild": 2}`: Armed to the Teeth), `per_damage` (one wild icon per this much damage on you: Rough), `add` (icons from expressions, which can be negative: Hardboiled's `{"combat": "round.attacks_passed", "wild": "round.attacks_passed"}`, Take the Initiative's `{"wild": "1 - turn.actions"}`) |
 
 "Fast." (free to play) and "Max 1 committed per skill test." are read from the card
 text and need no entry.
@@ -360,7 +393,18 @@ same operators as the deck builder's Query box ([BUILDQL.md](BUILDQL.md)): `&` (
 of these traits: Whitton Greene). Names:
 
 - Always: `hand` (cards in hand), `resources`, `damage`, `horror`, `health_left`,
-  `sanity_left`, and for an asset `uses` and `exhausted`.
+  `sanity_left`, and for an asset `uses` and `exhausted`. `base.intellect` (and the
+  other skills) is the investigator's printed skill; `main_skill` is the skill the
+  spare actions use (`intellect` when they investigate). `in_turn` is true during your
+  turn, and `actions_left` is how many actions you have after the current one.
+- What happened this turn and this round: `turn.actions` (actions taken, counting the
+  one being taken), `turn.tests`, `turn.passed`, `turn.attacks_passed`,
+  `turn.evades_passed`, `turn.enemies_defeated`, `turn.defeated_health` (their
+  printed health added up), `turn.cards_played`, and the same under `round.`, which
+  also has `round.treacheries` (treacheries drawn this round). The turn's counts start
+  at 0 in the mythos phase. Second Wind is `"if": "turn.actions == 1"` (play only as
+  your first action); Pay Day gains `{"resources": "turn.actions"}` and is played as
+  your last action, because it ends your turn.
 - In a test: `test.kind` (`investigate`, `fight`, `evade`, `treachery`), `test.skill`,
   `test.passed`, `test.margin` (how much it passed by; negative when it failed),
   `test.source` (the card whose ability made it; compare with `self`),
@@ -416,6 +460,8 @@ Another game can add a simulator by implementing the two hooks and returning a
 Tests: `tests/test_ahlcg_simulate.py` (bag parsing and pass chances, the effects table,
 its checks, old-format conversion and server overrides, damage, horror, soak, healing and
 defeat, determinism, policy behaviour, comparing two decks, the web routes);
+`tests/test_ahlcg_lasting.py` (lasting effects, their expiry and the boost policy, turn and
+round history);
 `tests/test_sim_golden.py` (38 real decks under 6 setting profiles must give exactly the
 reports they gave before the effects engine was rebuilt; the fixture holds fingerprints,
 and `python -m tests.sim_golden` regenerates them after an intended change);
