@@ -52,10 +52,10 @@ Deck sync with ArkhamDB is done (one-way, following upgrades; see USAGE.md). Sti
 ## Deck simulator (Arkham)
 
 Done: solo Monte Carlo runs with a fixed policy, exact chance-to-pass probes, hand,
-resource, asset and weakness reports, an effects table (~590 cards) that servers can
+resource, asset and weakness reports, an effects table (~640 cards) that servers can
 extend, typed-in chaos bags, comparing two decks side by side, one enemy attack a round
 with damage, horror, soak, healing and defeat, lasting effects ("until the end of the
-round") and "this turn / this round" conditions. Card effects run on a game-agnostic
+round"), "this turn / this round" conditions, and bless, curse and sealing in the chaos bag. Card effects run on a game-agnostic
 engine (`deckbuilder/effects/`: triggers, conditions, costs, effect lists) that another
 game's simulator can reuse. See [SIMULATOR.md](SIMULATOR.md).
 
@@ -63,9 +63,10 @@ game's simulator can reuse. See [SIMULATOR.md](SIMULATOR.md).
 |---|---|---|
 | More card effects | ongoing | Add the most-played cards of each cycle to `sim_effects.json`. The results page lists a deck's unmodelled cards, which shows what's missing |
 | Investigator abilities | M | A per-investigator effects entry (Roland's clue on defeat, Daisy's extra Tome action...). Same format, keyed by investigator code |
+| Chaos bag cards left | M | Covenants, Olive McBride, Signum Crucis, Spirit of Humanity, Ward of Radiance, Seal of the Elder Sign, Stroke of Luck, Radiant Smite, and cards that pick or look at tokens need choices the engine doesn't make yet. Bulwark, Misdirection and Shield of Faith are played even when there's nothing to cancel |
 | More chaos bags | S | Only Night of the Zealot and The Dunwich Legacy are listed; typed-in bags cover the rest |
 | More of the encounter deck | L | Several enemies, enemy keywords (retaliate, hunter), engaging and attacks of opportunity, movement between locations. One enemy attack a round and damage/horror are done |
-| Card effects that need more engine | M | About 240 cards that looked table-only need things the format can't say yet: conditional icons (Curiosity, Able Bodied), playing assets at a discount (Prestidigitation), retrying tests (Live and Learn), bless and curse tokens, sealing. About 14 lasting-effect cards also need another feature (attachments: Iron Sights; "your next attack with this asset": One in the Chamber, Snipe; flipping: Discipline) and about 20 work on enemies (Stealth, Mind Wipe, Ethereal Form) |
+| Card effects that need more engine | M | About 240 cards that looked table-only need things the format can't say yet: conditional icons (Curiosity, Able Bodied), playing assets at a discount (Prestidigitation), retrying tests (Live and Learn). About 14 lasting-effect cards also need another feature (attachments: Iron Sights; "your next attack with this asset": One in the Chamber, Snipe; flipping: Discipline) and about 20 work on enemies (Stealth, Mind Wipe, Ethereal Form) |
 | Multiplayer | L | Other investigators committing cards and sharing work |
 | Smarter policy | M | E.g. hold resources for a key asset, play around weaknesses. Each change shifts every figure, so keep the default simple and offer others as settings |
 | Marvel Champions simulator | L | The effects core was checked against 13 Marvel cards on paper (design doc); it needs a Marvel vocabulary, a game loop (villain, schemes, hero/alter-ego) and a policy |

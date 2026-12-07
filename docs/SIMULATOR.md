@@ -159,19 +159,19 @@ evade, plus whatever the cards add.
 Simulated: drawing, resources, actions, slots, uses (ammo, charges, supplies), skill
 tests with commits and the chaos bag, the effects in the card table, weaknesses costing
 actions, reshuffling when the deck runs out, one enemy attack a round, damage and horror
-with soak, healing and defeat.
+with soak, healing and defeat, bless and curse tokens, and sealing tokens on cards.
 
 Not simulated: more than one enemy, enemy abilities and keywords, movement and
 locations, the encounter deck beyond one treachery test a round, investigator abilities
 (other than the elder sign), weakness effects, other players, taboo lists, customizable
-upgrades, bless and curse tokens, trauma.
+upgrades, trauma.
 
 ## Card effects
 
 Every card counts for its skill icons (wild icons count for every skill), its cost and
 its slots. That's enough for skill cards with no text, like Unexpected Courage. Cards
 whose text does more get their effects from a table,
-`tcgnecro/games/ahlcg/sim_effects.json`, keyed by ArkhamDB code. It has about 590
+`tcgnecro/games/ahlcg/sim_effects.json`, keyed by ArkhamDB code. It has about 640
 cards: weapons and tools, bonus assets, the "spend 1 resource: +1" assets, draw and
 resource events, the commit-for-a-reward skills, healing, soak, cancels, and so on.
 Some entries only carry a `note`, for cards whose text is about something the simulator
@@ -276,6 +276,9 @@ a moment, possibly for a cost, possibly only if a condition holds).
 | `attacked` | After an enemy attack damages you | Guard Dog, Lesson Learned |
 | `treachery` | The round's treachery test is about to happen | Ward of Protection |
 | `card_played` | After you play another card (`played` is that card) | Heirloom of Hyperborea |
+| `commit` | This card was just committed, before the token is revealed | Promise of Power |
+| `before_reveal` | Just before the token is revealed: `best_of` | Grotesque Statue |
+| `round_end` | The upkeep phase | Priest of Two Faiths |
 
 **Costs** (`cost`): `actions` (default 1 for `action` abilities; 0 for fast ones like
 Canteen; 2 for Sledgehammer's big swing), `resources`, `use` (uses spent from this
@@ -302,6 +305,12 @@ second ability).
 | `return_to_hand` | `{"return_to_hand": true}` | `committed`: this skill goes back to your hand |
 | `discard_self`, `end_turn` | `{"end_turn": true}` | Discard this card; your turn ends |
 | `lasting` | `{"lasting": {"until": "round_end", "do": [{"boost": 1}]}}` | Effects that hold for a while (below) |
+| `bless`, `curse` | `{"bless": 4}` | Add bless or curse tokens to the chaos bag (Keep Faith) |
+| `remove_bless`, `remove_curse` | `{"remove_curse": 2}` | Take them out of the bag |
+| `release` | `{"release": 1}` | Put this many of the tokens sealed on this card back in the bag |
+| `bounce`, `lose_use` | `{"bounce": true}` | This asset goes back to your hand (The Chthonian Stone); it loses that many uses |
+| `cancel_token`, `flip_token`, `succeed`, `redraw` | `{"cancel_token": true}` | `would_fail`: cancel the revealed token (Counterspell), turn a negative modifier positive (Sure Gamble), succeed anyway, or reveal a new token in place of the last one (Lucky Dice) |
+| `best_of` | `{"best_of": 2}` | `before_reveal`: reveal this many tokens and keep the best (Grotesque Statue) |
 
 **Lasting effects** hold until one of their `until` moments: `next_test` (the next
 skill test you start; Momentum, Will to Survive level 0), `turn_end`, `phase_end` or
@@ -361,6 +370,7 @@ An amount can be an expression instead of a number: Spiritual Intuition boosts b
 | `ready_if` | Readied again if this holds (Mariner's Compass: `"not test.passed"`) |
 | `refund_use_if` | The spent use comes back if this holds (Suggestion) |
 | `discard_end` | `true`: once used, discarded at the end of the round (Colt Vest Pocket) |
+| `return_tokens` | `["bless"]`: revealed tokens of these kinds go back in the bag instead of leaving it (Ríastrad) |
 
 An ability's own `do` happens when it's used, before the test: Blood Eclipse's
 `{"take": {"damage": 2}}`.
@@ -379,6 +389,9 @@ An ability's own `do` happens when it's used, before the test: Blood Eclipse's
 | `play_actions` | `2` | Actions it takes to play (Bank Job) |
 | `discard_end` | `true` | Discarded at the end of the round it's played |
 | `commit_if` | `"sanity_left <= 3"` | Only commit this skill when this holds (Desperate Search; Inquiring Mind: `"test.kind == 'investigate'"`) |
+| `seal` | `{"tokens": ["1", "elder_sign"]}` | Seal a token when it enters play (below) |
+| `keep_cost` | `{"when": "turn_end", "resources": 1}` | Pay this at `turn_start`, `turn_end` or `round_start` (`resources` and/or `use`), or it's discarded (Protective Incantation) |
+| `empty` | `"discard"` | When its last use is spent, it's discarded (or goes back to your `hand`) |
 | `icons` | `{"from": {"combat": "agility"}}` | Icons equal to a skill (Defensive Stance; `{"wild": "lowest_other"}` for Savant). Also `when` (`{"investigate": 2}` or `{"any": 2}` extra wild icons: Gumption), `traits` (`{"traits": ["Item"], "wild": 2}`: Armed to the Teeth), `per_damage` (one wild icon per this much damage on you: Rough), `add` (icons from expressions, which can be negative: Hardboiled's `{"combat": "round.attacks_passed", "wild": "round.attacks_passed"}`, Take the Initiative's `{"wild": "1 - turn.actions"}`) |
 
 "Fast." (free to play) and "Max 1 committed per skill test." are read from the card
@@ -389,8 +402,9 @@ same operators as the deck builder's Query box ([BUILDQL.md](BUILDQL.md)): `&` (
 `and`), `|` (or `or`), `not`, `== != < <= > >=`, `??` (any of: `test.skill ??
 ['intellect', 'agility']`), `!??` (none of), `+ - * / %`, numbers, `'strings'`,
 `true`/`false`, and `[lists]`. Functions: `min`, `max`, `abs`, `count`,
-`pick(condition, a, b)`, and `controls([traits])` (you control another asset with one
-of these traits: Whitton Greene). Names:
+`pick(condition, a, b)`, `controls([traits])` (you control another asset with one
+of these traits: Whitton Greene), and `revealed([tokens])` (how many of these tokens
+this test revealed: Token of Faith). Names:
 
 - Always: `hand` (cards in hand), `resources`, `damage`, `horror`, `health_left`,
   `sanity_left`, and for an asset `uses` and `exhausted`. `base.intellect` (and the
@@ -408,7 +422,12 @@ of these traits: Whitton Greene). Names:
 - In a test: `test.kind` (`investigate`, `fight`, `evade`, `treachery`), `test.skill`,
   `test.passed`, `test.margin` (how much it passed by; negative when it failed),
   `test.source` (the card whose ability made it; compare with `self`),
-  `test.traits` (that card's traits), `test.token`.
+  `test.traits` (that card's traits), `test.token` (the last token revealed),
+  `test.revealed` (all of them, as a list), `test.difficulty`, `test.base` (the skill
+  value before commits and boosts) and `test.total`.
+- `bag.bless`, `bag.curse` and `bag.size` (tokens in the chaos bag now), `sealed`
+  (tokens sealed on this card), `difficulty` (the test's), and `enemy.health`,
+  `enemy.damage`, `enemy.horror` (the enemy you're facing).
 - `token` in `token_revealed`; `played.traits`, `played.type`, `played.cost`,
   `played.name` in `card_played`; `damage`, `horror`, `lethal`, `cancelled` in
   `would_take_damage`.
@@ -420,6 +439,40 @@ moment is a load error, not a silent false.
 `"handler": "my_card"`, with the function in `tcgnecro/games/ahlcg/sim_handlers.py`
 (see the docstring there). Only bundled code can define handlers; a server's
 `sim_effects.json` can name one but can't add one. No card needs one yet.
+
+### Bless, curse and sealing
+
+The chaos bag changes during a game. **Bless** tokens (+2) and **curse** tokens (−2)
+reveal another token as well, and leave the bag once revealed (unless the test part's
+`return_tokens` keeps them). There are at most 10 of each, counting sealed ones. The
+pass chances work this out exactly, without replacement, so a bag with bless tokens in
+it shows in the probe table.
+
+**Sealing** takes a token out of the bag and puts it on a card until the card leaves
+play. `seal` has `tokens` (a list, or `"any"`), `except`, `max` (how many: Shield of
+Faith seals up to 5 bless) and `discard_empty` (discard the card once nothing is sealed
+on it). The player seals the worst token the card allows (curse first, then
+auto-fail, then the lowest), or as many bless tokens as allowed:
+
+```json
+"04235": {"name": "Crystalline Elder Sign", "seal": {"tokens": ["1", "elder_sign"]}, ...},
+"04031": {"name": "Protective Incantation", "seal": {"tokens": "any", "except": ["auto_fail"]},
+          "keep_cost": {"when": "turn_end", "resources": 1}},
+"07221": {"name": "Shield of Faith", "seal": {"tokens": ["bless"], "max": 5, "discard_empty": true},
+          "abilities": [{"when": "enemy_attack", "cost": {"exhaust": true}, "if": "sealed > 0",
+                         "do": [{"release": 1}, {"cancel_attack": true}]}]}
+```
+
+**Policy.** An event that only changes the bag (Keep Faith, Deep Knowledge's curses)
+is played when the extra chance of passing over the next three tests, plus whatever
+else it gives (cards, resources, clues, damage, healing), is worth its cost. When a
+test would fail, sure fixes come first (cancelling or flipping the token, "you
+succeed"), from assets and then from events in hand; a redraw (Lucky Dice, Scrape By)
+is tried last, because it can fail again.
+
+Not modelled yet: covenants, Olive McBride, Signum Crucis, Spirit of Humanity, Ward of
+Radiance, Seal of the Elder Sign, Stroke of Luck, Radiant Smite, and cards that choose
+which token to reveal or look at the bag; see [ROADMAP.md](ROADMAP.md).
 
 ## Chaos bags
 

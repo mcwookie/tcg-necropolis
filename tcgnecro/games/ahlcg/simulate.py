@@ -36,8 +36,9 @@ than counting passes and fails.
 
 Not modelled: the encounter deck beyond one treachery test and one enemy
 attack a round, enemy keywords, locations and movement, investigator abilities
-(other than the elder sign), multiplayer, taboo lists, customizable upgrades,
-bless and curse tokens.
+(other than the elder sign), multiplayer, taboo lists, customizable upgrades.
+Bless and curse tokens and sealing change the bag during a run (Run.bag,
+Run.bless/curse); _bag_table works out exact pass chances for them.
 """
 
 import dataclasses
@@ -167,11 +168,15 @@ def parse_tokens(text: str) -> tuple[list, list[str]]:
 class TestInfo:
     """What expressions see as `test`: the test being made or just made."""
 
-    __slots__ = ("kind", "skill", "passed", "margin", "source", "traits", "token")
+    __slots__ = ("kind", "skill", "passed", "margin", "source", "traits", "token", "revealed", "difficulty", "base",
+                 "total")
 
-    def __init__(self, kind=None, skill=None, passed=None, margin=None, source=None, traits=None, token=None):
+    def __init__(self, kind=None, skill=None, passed=None, margin=None, source=None, traits=None, token=None,
+                 revealed=None, difficulty=None, base=None, total=None):
         self.kind, self.skill, self.passed, self.margin = kind, skill, passed, margin
         self.source, self.traits, self.token = source, traits if traits is not None else set(), token
+        self.revealed = revealed if revealed is not None else ([token] if token else [])
+        self.difficulty, self.base, self.total = difficulty, base, total
 
 
 def _do_summary(effects: list) -> dict:
@@ -236,6 +241,7 @@ class SimCard:
         # Played (or used) for a lasting boost: the policy weighs these before a test.
         self.boost_play = ab if ab is not None and ab.when == "play" and _has_lasting(ab.do) else None
         self.boost_actions = [a for a in self.action_abilities if a.get("use_for") == "boost"]
+        self.bag_play = ab is not None and ab.when == "play" and any(e.name in BAG_EFFECTS for e in ab.do)
 
     def relevant(self, action: str) -> float:
         """How much the policy wants this asset in play when its spare
@@ -273,6 +279,9 @@ class SimCard:
                     or (ab.when == "action" and ab.get("use_for") == "resources"):
                 return 2
         return 1 if fx else 0.5
+
+
+BAG_EFFECTS = ("bless", "curse", "remove_bless", "remove_curse")
 
 
 def _has_lasting(effects: list) -> bool:
@@ -432,7 +441,7 @@ class Setup:
 
 
 class InPlay:
-    __slots__ = ("card", "uses", "exhausted", "free", "discard_end", "damage", "horror")
+    __slots__ = ("card", "uses", "exhausted", "free", "discard_end", "damage", "horror", "sealed")
 
     def __init__(self, card: SimCard):
         self.card = card
@@ -441,6 +450,51 @@ class InPlay:
         self.free = card.free
         self.discard_end = bool(card.fx.fact("discard_end"))   # discard at the end of the round
         self.damage = self.horror = 0
+        self.sealed: list = []     # chaos tokens sealed here: (name, modifier, auto_fail)
+
+
+BLESS = ("bless", 2, False)
+CURSE = ("curse", -2, False)
+MAX_BLESS_CURSE = 10   # of each, in the bag and sealed on cards
+
+
+def _bag_table(normal: tuple, bless: int, curse: int, offset: int) -> list:
+    """Pass chance for each gap (skill - difficulty, from -offset to offset)
+    with these normal tokens ((modifier, auto_fail), ...) and bless and curse
+    tokens in the bag. Bless (+2) and curse (-2) reveal another token, without
+    putting themselves back, so this recurses over what's left."""
+    memo = {}
+    mods = sorted(m for m, fail in normal if not fail)
+    n_normal = len(normal)
+
+    def passing(g):   # normal tokens that pass at gap g
+        lo, hi = 0, len(mods)
+        while lo < hi:   # first modifier with g + m >= 0
+            mid = (lo + hi) // 2
+            if g + mods[mid] >= 0:
+                hi = mid
+            else:
+                lo = mid + 1
+        return len(mods) - lo
+
+    def p(g, b, c):
+        key = (g, b, c)
+        if key in memo:
+            return memo[key]
+        total = n_normal + b + c
+        if total == 0:
+            r = 1.0 if g >= 0 else 0.0
+        else:
+            r = passing(g)
+            if b:
+                r += b * p(g + 2, b - 1, c)
+            if c:
+                r += c * p(g - 2, b, c - 1)
+            r /= total
+        memo[key] = r
+        return r
+
+    return [p(g, bless, curse) for g in range(-offset, offset + 1)]
 
 
 class Stats:
@@ -564,11 +618,20 @@ class RunContext(Context):
             return r.in_turn
         if name == "actions_left":
             return max(0, r.actions_left - 1) if r.in_turn else 0
+        if name == "difficulty":   # the spare action's difficulty (a location's shroud when investigating)
+            return r.s.difficulty
+        if name == "bag":
+            return {"bless": r.bless, "curse": r.curse, "size": len(r.bag) + r.bless + r.curse}
+        if name == "enemy":
+            s = r.s
+            return {"health": s.enemy_health, "damage": s.attack[0], "horror": s.attack[1]}
         me = v.get("self")
         if name == "uses":
             return me.uses if isinstance(me, InPlay) else 0
         if name == "exhausted":
             return me.exhausted if isinstance(me, InPlay) else False
+        if name == "sealed":
+            return len(me.sealed) if isinstance(me, InPlay) else 0
         return None
 
     def child(self, **vars):
@@ -600,6 +663,16 @@ class Run:
         self.reshuffled = False
         self.first_asset: dict[str, int] = {}
         self.first_weakness: dict[str, int] = {}
+        # The chaos bag as it is now: normal tokens (sealing takes some out), and
+        # how many bless and curse tokens are in it.
+        self.bag = [t for t in setup.bag if t[0] not in ("bless", "curse")]
+        self.bless = sum(1 for t in setup.bag if t[0] == "bless")
+        self.curse = sum(1 for t in setup.bag if t[0] == "curse")
+        self._full = len(self.bag)  # normal tokens when none are sealed
+        self._plain = not (self.bless or self.curse)   # the bag is as Setup has it: use its table
+        self._tidies = any(c.fx.facts.get("seal") or c.fx.facts.get("empty") for c in setup.cards)
+        self._keeps = any(c.fx.facts.get("keep_cost") for c in setup.cards)
+        self._table = None          # pass-chance table for the bag as it is now
         self.lasting = ArkhamLasting(self)
         self.no_tok = False        # a lasting "do not reveal chaos tokens" is held (Will to Survive)
         self.tests_started = 0
@@ -659,6 +732,21 @@ class Run:
         elif name == "return_to_hand":
             if ctx is not None and value:
                 ctx["returned"] = True
+        elif name in ("bless", "curse"):
+            return self.add_tokens(name, value)
+        elif name in ("remove_bless", "remove_curse"):
+            return self.remove_tokens(name[7:], value)
+        elif name in ("release", "bounce", "lose_use"):
+            me = ctx.get("self") if ctx is not None else None
+            if not isinstance(me, InPlay):
+                return 0
+            if name == "release":
+                return self.release(me, value)
+            if name == "lose_use":
+                me.uses = max(0, me.uses - value)
+            elif value and me in self.play:   # bounce: back to your hand (The Chthonian Stone)
+                self._leave(me, "hand")
+                self._changed()
         return None
 
     def choose_target(self, spec, ctx):
@@ -721,6 +809,10 @@ class Run:
     # ----- setup --------------------------------------------------------------
 
     def opening(self):
+        for ip in self.play:   # permanents with Seal
+            spec = ip.card.fx.facts.get("seal")
+            if spec:
+                self.seal(ip, spec)
         aside = []
         self._draw_opening(5 + sum(ip.card.fx.fact("opening_hand", 0) for ip in self.play), aside)
         if self.s.mulligan:
@@ -837,8 +929,7 @@ class Run:
                 self.stats.soaked += 1
                 limit = ip.card.health if kind == "damage" else ip.card.sanity
                 if getattr(ip, kind) >= limit:   # the asset is defeated
-                    self.play.remove(ip)
-                    self.discard.append(ip.card)
+                    self._leave(ip)
                     self.stats.lost_assets[ip.card.name] += 1
                     self._changed()
         if damage + horror > 0:
@@ -895,6 +986,7 @@ class Run:
                     self.pay(ab, ip)
                     self.do(ab.do, rctx)
                     self.stats.cancelled += 1
+                    self._tidy()
                     return
         damage, horror = self.s.attack
         self.hurt(damage, horror, attack=True)
@@ -920,6 +1012,12 @@ class Run:
             c, ab = self._hand_event("enemy_defeated")   # Evidence! and friends
             if c is not None:
                 self._play_event(c, ab)
+            for ip in list(self.play):   # Ancestral Token
+                for ab in ip.card.fx.on("enemy_defeated"):
+                    rctx = self.ctx(ip)
+                    if self.can_pay(ab, ip) and ab.ok(rctx):
+                        self.pay(ab, ip)
+                        self.do(ab.do, rctx)
 
     # ----- cards in play ------------------------------------------------------
 
@@ -927,6 +1025,7 @@ class Run:
         """The cards in play changed: drop the caches that depend on them."""
         self._slots = None
         self._mods = None
+        self._table = None
 
     def token_mods(self) -> tuple:
         """((token, extra), ...): what cards in play add to some tokens."""
@@ -944,7 +1043,128 @@ class Run:
     def chance(self, gap: int) -> float:
         if self.no_tok:
             return 1.0 if gap >= 0 else 0.0
-        return self.s.pass_chance(gap, self.token_mods())
+        if self._plain:
+            return self.s.pass_chance(gap, self.token_mods())
+        table = self._table or self._bag_table()
+        return table[max(0, min(len(table) - 1, gap + Setup.OFFSET))]
+
+    # ----- the chaos bag ------------------------------------------------------
+
+    def _bag_table(self) -> list:
+        """The pass-chance table for the bag as it is now (shared by every
+        game in the simulation through Setup)."""
+        extra = dict(self.token_mods())
+        normal = tuple(sorted((m + extra.get(n, 0), f) for n, m, f in self.bag))
+        key = (normal, self.bless, self.curse)
+        cache = self.s.__dict__.setdefault("_bag_tables", {})
+        table = cache.get(key)
+        if table is None:
+            table = cache[key] = _bag_table(normal, self.bless, self.curse, Setup.OFFSET)
+        self._table = table
+        return table
+
+    def _bag_changed(self):
+        self._plain = not self.bless and not self.curse and len(self.bag) == self._full
+        self._table = None
+
+    def _sealed_count(self, name: str) -> int:
+        return sum(1 for ip in self.play for t in ip.sealed if t[0] == name)
+
+    def add_tokens(self, name: str, n: int) -> int:
+        """Add up to n bless or curse tokens (10 of each at most, counting sealed
+        ones). Returns how many went in."""
+        have = self.bless if name == "bless" else self.curse
+        n = max(0, min(n, MAX_BLESS_CURSE - have - self._sealed_count(name)))
+        if n:
+            if name == "bless":
+                self.bless += n
+            else:
+                self.curse += n
+            self._bag_changed()
+        return n
+
+    def remove_tokens(self, name: str, n: int) -> int:
+        have = self.bless if name == "bless" else self.curse
+        n = max(0, min(n, have))
+        if n:
+            if name == "bless":
+                self.bless -= n
+            else:
+                self.curse -= n
+            self._bag_changed()
+        return n
+
+    def _value(self, tok) -> float:
+        """How good a token is for you (sealing takes the worst)."""
+        name, mod, fail = tok
+        return -100 if fail else mod
+
+    def seal(self, ip: "InPlay", spec: dict):
+        """Seal tokens from the bag on ip, as its Seal keyword says."""
+        allowed, banned = spec["tokens"], set(spec.get("except", ()))
+        most = spec.get("max", 1)
+        for _ in range(most):
+            if allowed != "any" and "bless" in allowed and self.bless:
+                self.bless -= 1
+                ip.sealed.append(BLESS)
+            elif allowed != "any" and "curse" in allowed and self.curse:
+                self.curse -= 1
+                ip.sealed.append(CURSE)
+            else:
+                pick = [t for t in self.bag if (allowed == "any" or t[0] in allowed) and t[0] not in banned]
+                if not pick:
+                    break
+                tok = min(pick, key=self._value)
+                self.bag.remove(tok)
+                ip.sealed.append(tok)
+        self._bag_changed()
+
+    def release(self, ip: "InPlay", n: int = 99) -> int:
+        """Put up to n tokens sealed on ip back in the bag."""
+        out = 0
+        while ip.sealed and out < n:
+            tok = ip.sealed.pop()
+            if tok[0] == "bless":
+                self.bless += 1
+            elif tok[0] == "curse":
+                self.curse += 1
+            else:
+                self.bag.append(tok)
+            out += 1
+        if out:
+            self._bag_changed()
+        return out
+
+    def _leave(self, ip: "InPlay", to: str = "discard"):
+        """ip leaves play (to the discard pile or the hand); its sealed tokens go
+        back in the bag."""
+        self.play.remove(ip)
+        if ip.sealed:
+            self.release(ip)
+        (self.hand if to == "hand" else self.discard).append(ip.card)
+
+    def _reveal(self, extra: dict) -> tuple[list, int, bool, int]:
+        """Reveal from the bag: (token names revealed, total modifier, auto-fail,
+        the last token's modifier). Bless and curse add their modifier and
+        reveal another."""
+        if not self.bless and not self.curse:
+            if not self.bag:
+                return [], 0, False, 0
+            name, mod, fail = self.rng.choice(self.bag)
+            mod += extra.get(name, 0)
+            return [name], mod, fail, mod
+        pool = self.bag + [BLESS] * self.bless + [CURSE] * self.curse
+        names, total = [], 0
+        while pool:
+            tok = self.rng.choice(pool)
+            name, mod, fail = tok
+            mod += extra.get(name, 0)
+            names.append(name)
+            total += mod
+            if name not in ("bless", "curse"):
+                return names, total, fail, mod
+            pool.remove(tok)
+        return names, total, False, 0
 
     def icons(self, c: SimCard, skill: str, key: str, src=None) -> int:
         """c's icons for `skill` on a test of kind `key` (investigate, fight,
@@ -1018,6 +1238,13 @@ class Run:
     def _enter(self, c: SimCard):
         ip = InPlay(c)
         self.play.append(ip)
+        spec = c.fx.facts.get("seal")
+        if spec:
+            self.seal(ip, spec)
+        if spec or c.fx.facts.get("empty"):
+            self._tidies = True
+        if c.fx.facts.get("keep_cost"):
+            self._keeps = True
         self._changed()
         self.first_asset.setdefault(c.name, self.round)
         for ab in c.fx.on("enter"):
@@ -1103,7 +1330,8 @@ class Run:
         value, skill = best
         if t.get("add_skill"):
             value += self.s.inv.skills[t["add_skill"]]
-        value += t.get("bonus", 0)
+        bonus = t.get("bonus", 0)
+        value += bonus if isinstance(bonus, int) else resolve(bonus, self.ctx(source))
         if t.get("auto"):
             value = AUTO
         return {"value": value, "skill": skill, "ability": ab, "test": t, "source": source, "event": event}
@@ -1124,6 +1352,8 @@ class Run:
         if "better" in t:
             reward += 0.3 * sum(WEIGHTS.get(k, 0) * v for k, v in _do_summary(t["better"]["do"]).items())
         cost = 0.05 * (ab.cost.get("use", 0) if ab else 0)
+        if ab is not None and ab.do and any(e.name in BAG_EFFECTS for e in ab.do):   # Wicked Athame, Blessed Blade
+            cost -= self._bag_value(ab.do, self.ctx(m.get("source"))) / self.BAG_HORIZON
         if m.get("event"):
             cost += 0.3 + 0.1 * m["event"].cost
             if t.get("return_if") is not None and t["return_if"](self.ctx(test=TestInfo(passed=False, margin=-1))):
@@ -1289,30 +1519,49 @@ class Run:
             rest = [e for e in pab.do if e.name != "boost"]
             if rest:   # Keen Eye, Matchbox: the boost also lasts
                 self.do(rest, self.ctx(ip, test=TestInfo(kind=key, skill=skill, source=src, traits=_traits(src))))
+        revealed = []   # every token revealed in this test
+        base = self.s.inv.skills[skill]
+        for c in cards:   # "after you commit" (Promise of Power, Signum Crucis)
+            for cab in c.fx.on("commit"):
+                cctx = self.ctx(test=TestInfo(kind=key, skill=skill, source=src, traits=_traits(src),
+                                              difficulty=difficulty, base=base))
+                if cab.ok(cctx):
+                    self.do(cab.do, cctx)
         if not t.get("auto"):
             mods = dict(self.token_mods())
             if self.no_tok:   # Will to Survive
-                name, mod, auto_fail = None, 0, False
+                name, mod, auto_fail, last = None, 0, False, 0
             else:
-                name, mod, auto_fail = self.rng.choice(self.s.bag)
-            total = 0 if auto_fail else max(0, new_value + mod + mods.get(name, 0))
+                best = self._before_reveal(key, skill, src, new_value, difficulty) if self.s.goal is not None else 1
+                names, mod, auto_fail, last = self._reveal(mods)
+                for _ in range(best - 1):   # Grotesque Statue: reveal more, keep the best
+                    other = self._reveal(mods)
+                    if (not other[2], other[1]) > (not auto_fail, mod):
+                        names, mod, auto_fail, last = other
+                revealed += names
+                name = names[-1] if names else None
+            total = 0 if auto_fail else max(0, new_value + mod)
             success = not auto_fail and total >= difficulty
             if not success and not auto_fail and t.get("retry") and method.get("source") \
                     and not method["source"].exhausted:
                 method["source"].exhausted = True
-                name, mod, auto_fail = self.rng.choice(self.s.bag)
-                total = 0 if auto_fail else max(0, new_value - t.get("bonus", 0) + t["retry"].get("bonus", 0)
-                                                + mod + mods.get(name, 0))
+                names, mod, auto_fail, last = self._reveal(mods)
+                revealed += names
+                name = names[-1] if names else None
+                total = 0 if auto_fail else max(0, new_value - resolve(t.get("bonus", 0), self.ctx())
+                                                + t["retry"].get("bonus", 0) + mod)
                 success = not auto_fail and total >= difficulty
-            if not success and not auto_fail and self.s.goal is not None:
-                # Lucky!: "when you would fail a skill test"
-                fctx = self.ctx(test=TestInfo(kind=key, skill=skill, source=src, traits=_traits(src), token=name))
-                c, fab = self._hand_event("would_fail", fctx,
-                                          lambda c, a: total + _amount(a.do, "rescue", fctx) >= difficulty)
-                if c is not None:
-                    total += _amount(fab.do, "rescue", fctx)
-                    success = True
-                    self._play_event(c, fab, fctx)
+            if not success and self.s.goal is not None:
+                # Lucky!, Lucky Dice, Counterspell: "when you would fail a skill test"
+                fctx = self.ctx(test=TestInfo(kind=key, skill=skill, source=src, traits=_traits(src), token=name,
+                                              revealed=list(revealed), difficulty=difficulty, base=base,
+                                              total=total))
+                fixed = self._would_fail(fctx, new_value, mod, auto_fail, last, total, difficulty, mods)
+                if fixed is not None:
+                    success, total, more = fixed
+                    if more:
+                        revealed += more
+                        name = more[-1]
         margin = total - difficulty
 
         if success:
@@ -1336,7 +1585,7 @@ class Run:
             self.do(better["do"] if better and margin >= better["by"] else t.get("success", []),
                     me=method.get("source") if method else None)
         info = TestInfo(kind=key, skill=skill, passed=success, margin=margin, source=src, traits=_traits(src),
-                        token=name)
+                        token=name, revealed=revealed, difficulty=difficulty, base=base, total=total)
         for c in cards:
             returned = False
             for cab in c.committed:
@@ -1345,15 +1594,21 @@ class Run:
                     self.do(cab.do, cctx)
                     returned = returned or bool(cctx.vars.get("returned"))
             (self.hand if returned else self.discard).append(c)
-        for ip in list(self.play):   # reactions: after a test passes or fails, after a token
+        for ip in list(self.play):   # reactions: after a test passes or fails, after each token
             for rab in ip.card.test_reactions:
-                rctx = self.ctx(ip, test=info, token=name)
-                if not rab.ok(rctx) or not self.can_pay(rab, ip):
-                    continue
-                self.pay(rab, ip)
-                self.do(rab.do, rctx)
+                for tok in (revealed or [None]) if rab.when == "token_revealed" else [name]:
+                    rctx = self.ctx(ip, test=info, token=tok)
+                    if not rab.ok(rctx) or not self.can_pay(rab, ip):
+                        continue
+                    self.pay(rab, ip)
+                    self.do(rab.do, rctx)
+        for tok in revealed:   # Control Variable: "after a [curse] token is revealed"
+            hctx = self.ctx(test=info, token=tok)
+            c, hab = self._hand_event("token_revealed", hctx)
+            if c is not None:
+                self._play_event(c, hab, hctx)
         tctx = self.ctx(method.get("source") if method else None, test=info, token=name) if t else None
-        token_effects = t.get("tokens", {}).get(name, []) if t else []
+        token_effects = [e for tok in revealed for e in t.get("tokens", {}).get(tok, [])] if t else []
         if method and method.get("source") is not None:
             source = method["source"]
             cost = ab.cost
@@ -1366,14 +1621,19 @@ class Run:
             lose = cost.get("discard_self") or any(e.name == "discard_self" for e in token_effects) \
                 or (t.get("keep_if") is not None and not t["keep_if"](tctx))
             if lose and source in self.play:
-                self.play.remove(source)
-                self.discard.append(source.card)
+                self._leave(source)
                 self._changed()
         rest = [e for e in token_effects if e.name != "discard_self"]
         if rest:   # Rite of Seeking, Shrivelling, Azure Flame
             self.do(rest, tctx)
         if success and action == "evade":
             self.handled += 1
+        if self.bless or self.curse:   # revealed bless and curse tokens leave the bag
+            keep = t.get("return_tokens", ()) if t else ()
+            for tok in revealed:
+                if tok in ("bless", "curse") and tok not in keep:
+                    self.remove_tokens(tok, 1)
+        self._tidy()
         self._count("tests")
         if success:
             self._count("passed")
@@ -1388,6 +1648,123 @@ class Run:
                         self.ctx(test=info, token=name))
         self._after_test(info)
         return success, margin
+
+    def _before_reveal(self, key, skill, src, value: int, difficulty: int) -> int:
+        """How many tokens to reveal and choose from: an asset like Grotesque
+        Statue is used when the chance of passing is below the commit goal."""
+        if self.chance(value - difficulty) >= self.s.goal - 1e-9:
+            return 1
+        ctx = None
+        for ip in self.play:
+            for ab in ip.card.fx.on("before_reveal"):
+                if not self.can_pay(ab, ip):
+                    continue
+                ctx = self.ctx(ip, test=TestInfo(kind=key, skill=skill, source=src, traits=_traits(src),
+                                                 difficulty=difficulty, base=self.s.inv.skills[skill]))
+                if not ab.ok(ctx):
+                    continue
+                n = _amount(ab.do, "best_of", ctx)
+                if n > 1:
+                    self.pay(ab, ip)
+                    self.do([e for e in ab.do if e.name != "best_of"], ctx)
+                    return n
+        return 1
+
+    def _would_fail(self, ctx, value, mod, auto_fail, last, total, difficulty, mods):
+        """A test is about to fail: save it with a card if one can (assets
+        first, then events in hand). Rescues, cancelling or flipping the token
+        and "you succeed" are sure things and come first; a redraw (Lucky
+        Dice) is a gamble taken last. Returns (success, total, more tokens
+        revealed) or None."""
+
+        def outcome(do):
+            names = {e.name for e in do if e.cond is None or e.cond(ctx)}
+            if "succeed" in names:
+                return max(total, difficulty)
+            if auto_fail and "cancel_token" not in names:
+                return None
+            t2 = total
+            if "cancel_token" in names:
+                t2 = max(0, value + mod - last)
+            elif "flip_token" in names and last < 0:
+                t2 = max(0, value + mod - 2 * last)
+            if not auto_fail or "cancel_token" in names:
+                t2 += _amount(do, "rescue", ctx)
+            return t2 if t2 >= difficulty else None
+
+        for ip in self.play:
+            for ab in ip.card.fx.on("would_fail"):
+                actx = RunContext(self, {**ctx.vars, "self": ip})
+                if not self.can_pay(ab, ip) or not ab.ok(actx):
+                    continue
+                t2 = outcome(ab.do)
+                if t2 is not None:
+                    self.pay(ab, ip)
+                    self.do(ab.do, actx)
+                    return True, t2, []
+        c, fab = self._hand_event("would_fail", ctx, lambda c, a: outcome(a.do) is not None)
+        if c is not None:
+            t2 = outcome(fab.do)
+            self._play_event(c, fab, ctx)
+            return True, t2, []
+        redraw = None
+        for ip in self.play:
+            for ab in ip.card.fx.on("would_fail"):
+                actx = RunContext(self, {**ctx.vars, "self": ip})
+                if any(e.name == "redraw" for e in ab.do) and self.can_pay(ab, ip) and ab.ok(actx):
+                    redraw = (ip, ab, actx)
+                    break
+            if redraw:
+                break
+        if redraw is None:
+            c, fab = self._hand_event("would_fail", ctx, lambda c, a: any(e.name == "redraw" for e in a.do))
+            if c is None:
+                return None
+            self._play_event(c, fab, ctx)
+        else:
+            ip, ab, actx = redraw
+            self.pay(ab, ip)
+            self.do(ab.do, actx)
+        names, mod2, fail2, _ = self._reveal(mods)
+        t2 = 0 if fail2 else max(0, value + mod - last + mod2)
+        return (not fail2 and t2 >= difficulty), t2, names
+
+    def _keep_costs(self, when: str):
+        """Pay what cards ask to stay in play now (Protective Incantation: 1
+        resource at the end of your turn), or discard them."""
+        gone = []
+        for ip in self.play:
+            kc = ip.card.fx.facts.get("keep_cost")
+            if not kc or kc["when"] != when:
+                continue
+            need, use = kc.get("resources", 0), kc.get("use", 0)
+            if self.resources >= need and ip.uses >= use:
+                self.resources -= need
+                ip.uses -= use
+            else:
+                gone.append(ip)
+        for ip in gone:
+            self._leave(ip)
+        if gone:
+            self._changed()
+
+    def _tidy(self):
+        """Discard cards that empty out: no uses left (Seal of the Seventh Sign)
+        or no sealed tokens left (Shield of Faith)."""
+        if not self._tidies:
+            return
+        gone = []
+        for ip in self.play:
+            fx = ip.card.fx
+            spec = fx.facts.get("seal")
+            if spec and spec.get("discard_empty") and not ip.sealed:
+                gone.append((ip, "discard"))
+            elif ip.card.uses and ip.uses <= 0 and fx.facts.get("empty"):
+                gone.append((ip, fx.facts["empty"]))
+        for ip, to in gone:
+            self._leave(ip, to)
+        if gone:
+            self._changed()
 
     def _count(self, what: str, n: int = 1):
         self.turn_h[what] += n
@@ -1439,6 +1816,8 @@ class Run:
             self._record(r)
             return
         for when in ("round_start", "turn_start"):   # refill uses, then "when your turn begins"
+            if self._keeps:
+                self._keep_costs(when)
             for ip in self.play:
                 for ab in ip.card.fx.on(when):
                     ctx = self.ctx(ip)
@@ -1470,6 +1849,8 @@ class Run:
             actions -= self.take_action(actions)
         self.in_turn = False
         self.actions_left = 0
+        if self._keeps:
+            self._keep_costs("turn_end")
         if self.lasting.items:
             self.lasting.expire("turn_end")
             self.lasting.expire("phase_end")
@@ -1480,12 +1861,17 @@ class Run:
         # end of the round: Colt Vest Pocket and the like
         gone = [ip for ip in self.play if ip.discard_end]
         for ip in gone:
-            self.play.remove(ip)
-            self.discard.append(ip.card)
+            self._leave(ip)
         if gone:
             self._changed()
         self.lasting.expire("round_end")
         self.lasting.expire("phase_end")
+        for ip in list(self.play):   # Priest of Two Faiths: "at the end of the upkeep phase"
+            for ab in ip.card.fx.on("round_end"):
+                rctx = self.ctx(ip)
+                if self.can_pay(ab, ip) and ab.ok(rctx):
+                    self.pay(ab, ip)
+                    self.do(ab.do, rctx)
         # upkeep
         for ip in self.play:
             ip.exhausted = False
@@ -1553,7 +1939,8 @@ class Run:
         return False
 
     def _wanted_assets(self) -> list[SimCard]:
-        out = [c for c in self.hand if c.type == "asset" and self._placeable(c) is not None]
+        out = [c for c in self.hand if c.type == "asset" and self._placeable(c) is not None
+               and self._can_seal(c)]
         return sorted(out, key=lambda c: (-c.relevant(self.s.action), c.cost))
 
     def _useful_event(self, c: SimCard) -> bool:
@@ -1562,6 +1949,8 @@ class Run:
             return False
         if c.boost_play is not None:   # weighed before a test instead (_boost)
             return False
+        if c.bag_play:   # Keep Faith, Deep Knowledge: weigh what the bag change costs or gives
+            return self._bag_event_worth(c, ab) >= 0.3 + 0.1 * c.cost
         if ab.cond is not None or not ab.plain:   # "play only as your first action", "1 per action this turn"
             ctx = self.ctx()
             if ab.cond is not None and not ab.cond(ctx):
@@ -1593,10 +1982,72 @@ class Run:
             return self.resources <= 3 or need > self.resources
         return False
 
+    BAG_HORIZON = 3   # tests a bless or curse token is counted as affecting before it's drawn
+
+    def _bag_value(self, effects: list, ctx) -> float:
+        """What adding or removing bless and curse tokens is worth: the change
+        in the chance of passing the spare action's test, over a few tests."""
+        delta = {"bless": 0, "curse": 0}
+        for e in effects:
+            if e.cond is not None and not e.cond(ctx):
+                continue
+            if e.name in ("bless", "curse"):
+                delta[e.name] += e.amount(ctx)
+            elif e.name in ("remove_bless", "remove_curse"):
+                delta[e.name[7:]] -= e.amount(ctx)
+        if not delta["bless"] and not delta["curse"]:
+            return 0.0
+        s = self.s
+
+        def p():
+            m = max(self.methods(s.action), key=lambda m: m["value"])
+            return self.chance(m["value"] - s.difficulty)
+
+        p0 = p()
+        saved = self.bless, self.curse
+        self.bless = max(0, min(MAX_BLESS_CURSE, self.bless + delta["bless"]))
+        self.curse = max(0, min(MAX_BLESS_CURSE, self.curse + delta["curse"]))
+        self._bag_changed()
+        try:
+            p1 = p()
+        finally:
+            self.bless, self.curse = saved
+            self._bag_changed()
+        return self.BAG_HORIZON * (p1 - p0)
+
+    def _bag_event_worth(self, c: SimCard, ab: Ability) -> float:
+        ctx = self.ctx()
+        if ab.cond is not None and not ab.cond(ctx):
+            return -1.0
+        worth = self._bag_value(ab.do, ctx)
+        gains = {name: _amount(ab.do, name, ctx) for name in ("draw", "resources", "clues", "damage")}
+        if gains["draw"] and len(self.hand) <= 5:
+            worth += WEIGHTS["draw"] * gains["draw"]
+        if gains["resources"] and (self.resources <= 3 or max((a.cost for a in self._wanted_assets()),
+                                                               default=0) > self.resources):
+            worth += WEIGHTS["resources"] * gains["resources"]
+        if gains["clues"] and self.s.action == "investigate" or gains["damage"] and self.s.action == "fight":
+            worth += gains["clues"] + gains["damage"]
+        hurting = self._hurting()
+        if hurting and self._heals(ab.do, hurting):
+            worth += 1.0
+        return worth
+
+    def _can_seal(self, c: SimCard) -> bool:
+        """An asset that's discarded with nothing sealed (Shield of Faith) waits
+        until its tokens are in the bag."""
+        spec = c.fx.facts.get("seal")
+        if not spec or not spec.get("discard_empty"):
+            return True
+        allowed = spec["tokens"]
+        if allowed == "any":
+            return bool(self.bag)
+        return ("bless" in allowed and self.bless > 0) or ("curse" in allowed and self.curse > 0) \
+            or any(t[0] in allowed for t in self.bag)
+
     def _play_asset(self, c: SimCard):
         for ip in self._placeable(c) or []:
-            self.play.remove(ip)
-            self.discard.append(ip.card)
+            self._leave(ip)
         self._changed()
         self.hand.remove(c)
         self.resources -= c.cost
@@ -1892,6 +2343,8 @@ def build_setup(deck: Deck, pool: Pool, values: dict, effects: dict) -> tuple[Se
             bag.append((t, 0, True))
         elif t == "elder_sign":
             bag.append((t, inv.elder, False))
+        elif t in ("bless", "curse"):
+            bag.append(BLESS if t == "bless" else CURSE)
         else:
             bag.append((t, int(values["symbols"]), False))
     setup = Setup(
