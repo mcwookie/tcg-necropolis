@@ -1,8 +1,9 @@
 # Deck simulator (Arkham Horror)
 
 The simulator plays an Arkham deck solo thousands of times and tells you how often it
-passes the tests you care about, how its hand and resources hold up, when its assets
-come into play and when its weaknesses show up. It's a Monte Carlo simulation: one game
+passes the tests you care about, how its hand and resources hold up, how much damage and
+horror it takes (and how often the investigator is defeated), when its assets come into
+play and when its weaknesses show up. It's a Monte Carlo simulation: one game
 tells you little, but a thousand games played the same way show the deck's tendencies.
 
 Open a deck and press **Simulate** (next to **Print proxies**). Anyone who can see a
@@ -27,6 +28,9 @@ figures as a measuring stick, not a forecast.
 | Mulligan the opening hand | Redraw cards that aren't cheap assets or useful for your spare actions, once |
 | Enemy health | When fighting: damage to defeat an enemy. Counts enemies defeated, and triggers cards like Evidence! |
 | Actions lost per weakness drawn | A weakness's own effect isn't simulated; it costs this many actions instead |
+| Enemy attacks | When an enemy attacks you in the enemy phase. *When fighting or evading* (the default): the enemy you fight or evade attacks once each round, unless you defeated or evaded one that round; never while investigating. *Every round*: the same, but also while investigating. *Never* |
+| Enemy attack: damage / horror | What each attack deals (default 1 damage, 0 horror) |
+| Failed treachery: damage / horror | What failing the round's treachery test deals (default nothing) |
 | Show the chance to pass | Which rows the chance-to-pass table shows |
 | Rounds per game, games to play | 10 rounds and 1,000 games take a second or two |
 | Random seed | Any number or word. The same seed and settings give the same results, so you can compare decks fairly. Leave it empty for fresh results |
@@ -63,6 +67,13 @@ resources, tests, weaknesses).
 
 **Assets in play.** For each asset, the share of games where a copy had been played by
 round 1, 3, 5 and the last round. A good way to see how reliably a key card turns up.
+
+**Damage and horror.** The share of games where the investigator was defeated and the
+typical round; the damage and horror on the investigator at the end (as a chart by
+round too); how much assets soaked, how much was healed and cancelled per game; and
+which assets were defeated by the damage or horror they soaked. A defeated investigator
+stops playing: the figures that are averaged per turn only count turns played, and
+running totals (clues, damage dealt) keep what they had.
 
 **Weaknesses.** The share of games where each weakness had been drawn by those rounds,
 and the typical round.
@@ -113,12 +124,26 @@ replaced), then the mulligan. Each round:
    - play an event that helps now: resources when low or when an asset is
      unaffordable, card draw when the hand is small, clues or damage that match the
      spare action.
+   - heal, when you are down to a third of your health or sanity (at least 2 left), with a
+     healing event or an ability like First Aid. Fast healing (Canteen) doesn't take an
+     action.
    - draw a card if the hand has 0–1 cards.
    - gain a resource when an asset is at most 2 resources out of reach (using Dario
      El-Amin and the like if in play).
    - otherwise take the spare action, in the way that scores best: chance of passing
      times what success gives, less what it uses up (ammo, an event card).
-3. **Upkeep**: ready everything, draw 1, gain 1 resource, discard down to 8 cards.
+3. **Enemy phase**: one enemy attack, as the *Enemy attacks* setting says. Dodge and the
+   like cancel it.
+4. **Upkeep**: ready everything, draw 1, gain 1 resource, discard down to 8 cards.
+
+**Damage and horror** come from enemy attacks, failed treacheries (per the settings),
+reshuffling your deck (1 horror) and your own cards (Shrivelling's symbols, Blood
+Eclipse's cost). Before they land, an event like "I've had worse…" cancels them if
+there are 2 or more, or if they would defeat you. Then each point goes on an asset with
+health (horror: sanity) that survives it, the one with the most room first; if none
+would survive, it goes on you, unless you're down to 2, when an asset takes it and is
+defeated. When damage reaches the investigator's health or horror their sanity, they
+are defeated and the game ends for them.
 
 **Skill tests**: skill + constant bonuses + the ability's bonus, then commits and
 resource "pumps" by the commit policy (skills first, then pumps while keeping 2
@@ -133,22 +158,29 @@ evade, plus whatever the cards add.
 
 Simulated: drawing, resources, actions, slots, uses (ammo, charges, supplies), skill
 tests with commits and the chaos bag, the effects in the card table, weaknesses costing
-actions, reshuffling when the deck runs out.
+actions, reshuffling when the deck runs out, one enemy attack a round, damage and horror
+with soak, healing and defeat.
 
-Not simulated: enemies attacking, damage and horror (and so healing and soak),
-movement and locations, the encounter deck beyond one treachery test a round,
-investigator abilities (other than the elder sign), weakness effects, other players,
-taboo lists, customizable upgrades, bless and curse tokens.
+Not simulated: more than one enemy, enemy abilities and keywords, movement and
+locations, the encounter deck beyond one treachery test a round, investigator abilities
+(other than the elder sign), weakness effects, other players, taboo lists, customizable
+upgrades, bless and curse tokens, trauma.
 
 ## Card effects
 
 Every card counts for its skill icons (wild icons count for every skill), its cost and
 its slots. That's enough for skill cards with no text, like Unexpected Courage. Cards
 whose text does more get their effects from a table,
-`tcgnecro/games/ahlcg/sim_effects.json`, keyed by ArkhamDB code. It starts with about
-180 common cards: weapons and tools, bonus assets, the "spend 1 resource: +1" assets,
-draw and resource events, the commit-for-a-reward skills, and so on. Cards that aren't
-in it are listed on the results page as counted only for their icons, cost and slots.
+`tcgnecro/games/ahlcg/sim_effects.json`, keyed by ArkhamDB code. It has about 560
+cards: weapons and tools, bonus assets, the "spend 1 resource: +1" assets, draw and
+resource events, the commit-for-a-reward skills, healing, soak, cancels, and so on.
+Some entries only carry a `note`, for cards whose text is about something the simulator
+leaves out (deckbuilding, the campaign, parleys); those count as modelled, with the note
+shown. Cards that aren't in the table are listed on the results page as counted only
+for their icons, cost and slots.
+
+Assets with printed health or sanity soak damage and horror whether or not they have an
+entry.
 
 Reprints use the original card's code (Revised Core's Machete is `01020`, the Core Set
 code), because the deck builder already maps them.
@@ -188,8 +220,16 @@ mentioning; shown in the results) are for people. Everything else is optional:
 | `if_controls` | `["Tome", "Relic"]` | The bonuses apply only while you control another asset with one of these traits (Whitton Greene) |
 | `uses` | `4` | Starting ammo, charges, supplies... |
 | `abilities` | `[{...}]` | Actions the card offers; see below |
-| `pump` | `{"skills": ["intellect", "agility"], "cost": 1, "value": 1}` | Spend resources during a test for +value (Hyperawareness). Also: `when` (list of test kinds), `value_when` (`{"evade": 2}`), `min_hand` (Higher Education), `free` (free uses each round, level 4 versions), `use` (spend uses instead), `max` (per test) |
-| `reactions` | `[{"after": "success", "when": "investigate", "resources": 1}]` | After a test passes or fails: gain a result. Also `by` (succeed by at least N) and `exhaust` (once per round) (Dr. Milan Christopher, Rabbit's Foot) |
+| `if_hand` | `5` | The bonuses apply only with at least this many cards in hand (Celaeno Fragments) |
+| `pump` | `{"skills": ["intellect", "agility"], "cost": 1, "value": 1}` | Spend resources during a test for +value (Hyperawareness). Also: `when` (list of test kinds), `value_when` (`{"evade": 2}`), `min_hand` (Higher Education), `free` (free uses each round, level 4 versions), `use` (spend uses instead), `max` (per test), `exhaust` (once per round: Ice Pick), `own` (only on this card's own ability: Fire Axe), `traits` (only on tests on a card with one of these traits: Prophetic), `value_traits` (`{"traits": ["Spell"], "value": 2}`: Spiritual Intuition) |
+| `refill` | `true` | Its uses are replenished at the start of each round (Prophetic) |
+| `reactions` | `[{"after": "success", "when": "investigate", "resources": 1}]` | After a test passes or fails: gain a result. Also `by` (succeed by at least N) and `exhaust` (once per round) (Dr. Milan Christopher, Rabbit's Foot). `"after": "token"` with `tokens` reacts to a revealed token (Jewel of Aureolus); `"hurt"` after you take damage or horror (Jim Culver), with `use` to spend a use (Bandages); `"attack"` with `"cancel": 1` cancels an enemy attack (Suggestion); `"attacked"` after an enemy attack hits (Guard Dog) |
+| `token_bonus` | `{"tokens": ["skull", "cultist"], "value": 1}` | Those tokens count this much more for you (Ritual Candles). Number tokens are named `"1"` (+1), `"0"`, `"-1"`... |
+| `after_play` | `{"traits": ["Spell"], "draw": 1}` | After you play a card with one of these traits: gain the rest as a result (Heirloom of Hyperborea) |
+| `discard_end` | `true` | Discarded at the end of the round it's played (Colt Vest Pocket) |
+| `self_heal` | `{"horror": 1}` | Heals this much of its own damage, horror or `either` when your turn begins (Peter Sylvestre) |
+| `health_bonus`, `sanity_bonus` | `1` | More (or, negative, less) health or sanity for the investigator (Five of Pentacles, St. Hubert's Key) |
+| `opening_hand`, `start_resources` | `1` | Permanents: extra cards in the opening hand (Studious), extra starting resources (Another Day, Another Dollar) |
 | `turn_start` | `{"resources": 1}` | At the start of each turn (Lone Wolf) |
 | `extra_actions` | `1` | Extra actions each turn (Leo De Luca) |
 | `enter` | `{"draw": 2}` | When it enters play (Laboratory Assistant) |
@@ -218,6 +258,19 @@ mentioning; shown in the results) are for people. Everything else is optional:
 | `damage_by_margin` | `[1, 5]`: damage equals the margin of success, within these bounds (Shotgun) |
 | `retry` | `{"bonus": 1}`: on failure, test again once a round with this bonus instead (Old Compass) |
 | `return_by` | Events: return to hand when succeeding by at least N (Pilfer level 3) |
+| `return_on_fail` | Events: return to hand when the test fails ("Shove off!") |
+| `auto` | `true`: succeeds automatically, with no token and no commits (Toe to Toe, Cunning Distraction) |
+| `defeat` | `true`: a successful attack defeats the enemy (Monster Slayer level 5) |
+| `ready_on_fail` | `true`: not exhausted when the test fails (Mariner's Compass level 2) |
+| `keep_by` | Discarded unless the test succeeds by at least N (Lockpicks) |
+| `use_unless_by` | Spends `use` only when the test doesn't succeed by at least N (Suggestion) |
+| `discard_end` | `true`: once used, discarded at the end of the round (Colt Vest Pocket level 2) |
+| `horror_on`, `damage_on` | Take 1 horror (damage) if one of these tokens is revealed (Shrivelling, Azure Flame) |
+| `pay` | A result applied when the ability is used, such as `{"take_damage": 2}` (Blood Eclipse) |
+| `fast` | Healing abilities: `true` when it takes no action (Canteen) |
+
+`action` can also be `heal`: an ability used to heal when you are hurting, such as First
+Aid's `{"action": "heal", "use": 1, "success": {"heal": 1}}`.
 
 **Events**
 
@@ -225,8 +278,11 @@ mentioning; shown in the results) are for people. Everything else is optional:
 |---|---|
 | `play` | Result when played: `{"resources": 3}` (Emergency Cache), `{"draw": 3}`, `{"clues": 1}`, `{"damage": 1}` |
 | `test` | The event is a test action: an ability as above (Backstab: `{"action": "fight", "skill": "agility", "success": {"damage": 2}}`) |
-| `trigger` | Held until something happens: `defeat` (after you defeat an enemy: Evidence!) or `fail` (when a test would fail: Lucky!) |
+| `trigger` | Held until something happens: `defeat` (after you defeat an enemy: Evidence!), `fail` (when a test would fail: Lucky!), `failed` or `passed` (after a test fails or passes, with the condition in a key of the same name, `{"when": "investigate", "by": 2}`: "Look what I found!", Belly of the Beast), `damaged` (when you're dealt damage or horror: "I've had worse…"), `attack` (cancel an enemy attack: Dodge), `attacked` (after an enemy attack damages you: Lesson Learned) or `treachery` (cancel the round's treachery test: Ward of Protection) |
 | `rescue` | With `trigger: fail`, +N to save a failing test |
+| `cancel` | With `trigger: damaged`, cancel up to N damage and horror; `cancel_gain: "resources"` gains that many resources; `cancel_if_lethal: true` only when it would defeat you (Perseverance) |
+| `play_actions` | Actions it takes to play (Bank Job: 2) |
+| `cost` | Its cost, for X-cost cards (Jenny's Twin .45s) |
 
 **Skills**
 
@@ -234,9 +290,16 @@ mentioning; shown in the results) are for people. Everything else is optional:
 |---|---|
 | `commit` | What happens when committed: `success`, `better`, `fail` results; `when` limits them to one kind of test (Deduction: `investigate`); `return_by` (Opportunist); `return_on_fail` |
 | `commit_only` | Only commit it to this kind of test (Inquiring Mind: `investigate`) |
+| `commit_if` | `{"sanity_left": 3}`: only commit it with this much remaining sanity (or `health_left`) or less (Desperate Search) |
+| `icons_from` | Icons equal to one of your skills: `{"combat": "agility"}` (Defensive Stance), or `{"wild": "lowest_other"}` (Savant) |
+| `icons_when` | Extra wild icons on some kinds of test: `{"investigate": 2}` (Know the Scene), `{"any": 2}` (Gumption) |
+| `icons_traits` | `{"traits": ["Item"], "wild": 2}`: extra wild icons on tests on such a card (Armed to the Teeth) |
+| `icons_damage` | One wild icon per this much damage on you, rounded up (Rough) |
 
-A **result** is an object with any of `clues`, `damage`, `draw`, `resources` and
-`actions` (an extra action this turn, as with Quick Thinking).
+A **result** is an object with any of `clues`, `damage`, `draw`, `resources`,
+`actions` (an extra action this turn, as with Quick Thinking), `heal_damage`,
+`heal_horror`, `heal` (damage or horror, whichever is closer to defeating you),
+`take_damage` and `take_horror`. Numbers can be negative ("Watch this!" loses its bet).
 
 "Fast." in a card's text makes it free to play, and "Max 1 committed per skill test."
 is read from the text too; neither needs an entry.
@@ -274,4 +337,4 @@ Another game can add a simulator by implementing the two hooks and returning a
 `SimReport`; the page, form and charts come for free.
 
 Tests: `tests/test_ahlcg_simulate.py` (bag parsing and pass chances, the effects table
-and server overrides, determinism, policy behaviour, comparing two decks, the web routes).
+and server overrides, the newer effect keys, damage, horror, soak, healing and defeat, determinism, policy behaviour, comparing two decks, the web routes).

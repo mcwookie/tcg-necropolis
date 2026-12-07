@@ -294,13 +294,15 @@ difficulty, a treachery test each round, the chaos bag (or type one in), and how
 commit cards, then **Run simulation**. It plays 1,000 ten-round games in a second or two.
 
 The results show the chance to pass each kind of test at difficulties 1–6, clues (or
-damage) per game, hand size and resources by round, when each asset comes into play and
-when each weakness is drawn, and which cards the simulator only counts for their icons.
+damage) per game, hand size and resources by round, damage and horror taken and how often
+the investigator is defeated, when each asset comes into play and when each weakness is
+drawn, and which cards the simulator only counts for their icons.
 The settings stay in the page address, and a **Random seed** makes runs repeatable, so
 you can change a card and compare. Anyone who can see a deck can simulate it.
 
-The simulated player follows simple fixed rules and doesn't face enemies or a real
-encounter deck: use it to compare versions of a deck, not to predict a game.
+The simulated player follows simple fixed rules and faces one enemy attack a round at
+most, not a real encounter deck: use it to compare versions of a deck, not to predict a
+game.
 [SIMULATOR.md](SIMULATOR.md) explains the model, and how to add effects for cards it
 doesn't know yet.
 
