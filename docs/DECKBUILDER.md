@@ -57,6 +57,7 @@ ArkhamDB API ──► data/cache/ahlcg/*.json ──► games/ahlcg load_catalo
 | `deckbuilder/routes.py` | FastAPI routes under `/decks` |
 | `deckbuilder/viewer.py` | The card viewer, `/games/{game}/cards`: the card list and filters with no deck (below) |
 | `deckbuilder/simulate.py` | Deck simulation, game-agnostic part: settings form, report types, band chart ([SIMULATOR.md](SIMULATOR.md)) |
+| `deckbuilder/effects/` | Card effects engine, game-agnostic: expressions, entry compiling and checking, running effect lists, table loading (below) |
 | `deckbuilder/templates/` | Jinja templates; `_*.html` are HTMX fragments |
 | `static/app.css`, `static/htmx.min.js` | Styles; htmx 2.0.4 vendored, so no CDN is needed |
 
@@ -519,6 +520,50 @@ Not checked: the 10 extra sideboard cards against Fallen-wizard opponents, the
 Fallen-wizard two-copies split for hazards played as resources, and the starting-company
 draft (a game-time choice).
 
+## Card effects engine (`deckbuilder/effects/`)
+
+The Arkham simulator reads its card effects through a game-agnostic core, so another
+game's simulator (Marvel Champions is the likely next) can reuse the parsing, checking
+and running and only supply its own words and its own game loop. The entry format is
+described for Arkham in [SIMULATOR.md](SIMULATOR.md#format); this is the developer view.
+
+| File | Role |
+|---|---|
+| `effects/expr.py` | `compile_expr(text, functions, names, attrs)`: BuildQL's tokenizer, a small parser, and closures (no `eval`). `Context(lookup, **vars)` is what a closure reads names from. `WILD` is a value that matches any comparison, for asking "could this ever apply?" |
+| `effects/core.py` | `Vocabulary`, `Compiler`, `compile_entry` / `compile_table` → `Entry` (facts, `abilities`, `on(when)`), `Ability` (`when`, `cond`, `cost`, `do`, `limit`, `target`, game fields), `Effect`; `run(do, ctx, game)`, `use(ability, ctx, game)`, `summary(do)`; `Lasting` / `LastingEffects` |
+| `effects/loader.py` | `load_table(vocab, bundled, override, upgrade)`: reads the bundled table and the server's `data/custom/<game>/` file, lays one over the other (`null` removes), runs an optional `upgrade` shim on old entries, compiles, and returns entries plus problems |
+
+**A game supplies a `Vocabulary`**: its triggers (each with the extra names its
+context adds, e.g. Arkham's `after_test` adds `test`), state names and functions for
+expressions, and checkers for its cost kinds, effects, facts and extra ability fields.
+A checker gets `(value, compiler)` and returns a list of problems, or `(problems,
+compiled)` to keep a compiled form (`compiler.expr(...)`, `compiler.amount(...)` and
+`compiler.effects(...)` compile nested parts). `attrs` lists each name's attributes so
+`test.margn` is caught at load with a "did you mean" hint. `@vocab.handler("name")`
+registers a Python function an entry can name with `"handler"`.
+
+**The game then**:
+
+- fires its triggers: `entry.on("after_test")` gives that entry's abilities for the
+  moment, `ability.ok(ctx)` checks the condition;
+- decides which abilities to use and pays their costs (the core has no policy and no
+  notion of resources);
+- calls `use(ability, ctx, game)` or `run(do, ctx, game)`, which, for each effect in
+  order, skips it if its `if` fails, resolves `target` through
+  `game.choose_target(spec, ctx)`, evaluates the amount, holds `lasting` effects in
+  `game.lasting`, and otherwise calls `game.apply(effect, amount, ctx)`. A result named
+  with `"as"` is bound in the context for the effects after it;
+- calls `game.lasting.expire(event)` when an event in a lasting effect's `until` happens.
+
+`summary(do)` adds up an effect list's plain numbers (`{"draw": 1, "heal_either": 1}`)
+for a policy that wants to value an ability without running it; conditional and
+computed effects are left out. `Ability.plain` says whether an ability is plain enough
+for that.
+
+Arkham's pieces: `games/ahlcg/sim_vocab.py` (the vocabulary), `simulate.py` (`Run.apply`,
+`Run.ctx` and the trigger sites), `sim_convert.py` (old format → new, used by the loader
+as its `upgrade`), `sim_handlers.py`.
+
 ## Tests
 
 `tests/test_swlcg_deckbuilder.py`, `tests/test_city_of_heroes_deckbuilder.py` and
@@ -530,8 +575,11 @@ aspects, Spider-Woman, Adam Warlock, Gamora's limit, MarvelCDB code mapping, pri
 the obligation and nemesis, and the web page).
 
 `tests/test_ahlcg_simulate.py` covers the Arkham deck simulator: chaos bag parsing and
-pass chances, the effects table and server overrides, repeatable runs, the commit policy,
-and the Simulate page.
+pass chances, the effects table, its checks, old-format conversion and server overrides,
+repeatable runs, the commit policy, and the Simulate page. `tests/test_sim_golden.py`
+runs 38 real decks and compares the reports' fingerprints with stored ones, so engine
+refactors can't change results unnoticed. `tests/test_effects_core.py` covers the
+effects core with a small Marvel Champions vocabulary as the second game.
 
 `tests/test_deckbuilder.py` uses small synthetic Arkham cards, so it runs offline. It
 covers:
