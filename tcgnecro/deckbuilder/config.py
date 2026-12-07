@@ -76,6 +76,32 @@ class BadgeConfig(BaseModel):
     format: str = "{}"
 
 
+class ChartConfig(BaseModel):
+    """One chart in the Statistics section of the deck page (deckbuilder/stats.py).
+
+    Counts the copies of the main deck's cards by the value of attrs[field].
+    A list value counts each item (two willpower icons count twice); `split`
+    breaks a string into several values ("Item. Weapon.").
+
+    - bars: one bar per value, most copies first unless `order` says otherwise.
+    - curve: a column per whole number (costs, levels), with the average.
+      Values of `max` or more share the last column ("6+").
+    """
+
+    title: str
+    field: str
+    type: Literal["bars", "curve"] = "bars"
+    split: str | None = None
+    labels: dict[str, str] = Field(default_factory=dict)  # value -> label; see stats.label_for
+    order: list[str] = Field(default_factory=list)        # values shown first, in this order
+    skip: list[str] = Field(default_factory=list)         # values left out
+    colors: bool = False   # color each bar from the game's [colors]
+    icons: bool = False    # draw the game's icon for each value beside its label
+    limit: int = 0         # bars: show this many, fold the rest into "Other"
+    max: int | None = None # curve: last column, shown as "max+"
+    help: str | None = None
+
+
 class QueryConfig(BaseModel):
     """Field names for BuildQL queries (deckbuilder/buildql.py).
 
@@ -119,6 +145,7 @@ class GameConfig(BaseModel):
     page_size: int = 0                 # card rows per "Show more"; 0 shows every card at once
     icons: dict[str, IconConfig] = Field(default_factory=dict)
     query: QueryConfig = Field(default_factory=QueryConfig)
+    charts: list[ChartConfig] = Field(default_factory=list)  # the deck page's Statistics
 
     @classmethod
     def load(cls, path: Path) -> "GameConfig":

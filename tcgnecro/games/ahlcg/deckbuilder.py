@@ -589,7 +589,7 @@ class AhlcgPlugin(DeckbuilderPlugin):
         if have < wanted:
             problems.append(Problem(
                 f"Add {wanted - have} random basic weakness{'es' if wanted - have > 1 else ''}"
-                " (use the button below)", severity="warning"))
+                " (Draw random basic weakness, under Edit deck)", severity="warning"))
         return problems
 
     def _counted(self, deck: Deck, pool: Pool, identity: DeckCard | None) -> int:

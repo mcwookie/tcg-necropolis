@@ -1,0 +1,49 @@
+{#
+  The deck page's Statistics: the game's [[charts]] (deckbuilder/stats.py),
+  drawn as plain HTML. "bars" charts are horizontal bars, label then bar then
+  count; "curve" charts are columns over each number. Every bar has its
+  figure written beside it, so nothing depends on color or hovering.
+#}
+<section class="panel deck-stats" aria-labelledby="stats-title">
+  <h2 id="stats-title">Statistics</h2>
+  {% if not charts %}
+  <p class="muted small">Nothing to chart yet: this deck has no cards{{ " in its main part" if parts }}.</p>
+  {% endif %}
+  <div class="charts">
+  {% for chart in charts %}
+    <figure class="chart {{ chart.type }}">
+      <figcaption>
+        <span class="chart-title">{{ chart.title }}</span>
+        {% if chart.average is not none %}<span class="chart-avg">average <b>{{ "%.1f"|format(chart.average) }}</b></span>{% endif %}
+      </figcaption>
+      {% if chart.type == "curve" %}
+      <div class="curve-cols" role="list">
+        {% for bar in chart.bars %}
+        <div class="col" role="listitem" title="{{ chart.title }} {{ bar.label }}: {{ bar.count }} card{{ 's' if bar.count != 1 }}">
+          <span class="n">{{ bar.count if bar.count else "" }}</span>
+          <span class="fill" style="height: {{ (bar.share * 100)|round(1) }}%"></span>
+          <span class="x">{{ bar.label }}</span>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="bar-rows" role="list">
+        {% for bar in chart.bars %}
+        <div class="bar-row" role="listitem" title="{{ bar.label }}: {{ bar.count }}">
+          <span class="lbl">{{ bar.icon }}<span>{{ bar.label }}</span></span>
+          <span class="track"><span class="fill" style="width: {{ (bar.share * 100)|round(1) }}%{% if bar.color %}; background: {{ bar.color }}{% endif %}"></span></span>
+          <span class="n">{{ bar.count }}</span>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+      {% if chart.help or chart.note or chart.missing %}
+      <p class="chart-note">
+        {%- if chart.note %}{{ chart.note }}. {% endif %}
+        {%- if chart.missing %}{{ chart.missing }} card{{ "s have" if chart.missing != 1 else " has" }} no {{ chart.title|lower }}. {% endif %}
+        {%- if chart.help %}{{ chart.help }}.{% endif %}</p>
+      {% endif %}
+    </figure>
+  {% endfor %}
+  </div>
+</section>

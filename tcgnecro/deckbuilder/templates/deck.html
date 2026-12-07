@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{#
+  The deck page (/decks/<id>): the deck, read-only, beside its statistics.
+  The owner can still write notes, sync, print, archive and delete here;
+  changing cards, name or choices happens in the builder, behind "Edit deck".
+#}
+{% block title %}{{ deck.name }}{% endblock %}
+{% block body %}
+{% if not can_edit %}
+<div class="banner">
+  <span>You're viewing <b>{{ owner_name }}</b>'s deck. It's read-only; copy it to make your own version.</span>
+  <form method="post" action="/decks/{{ deck.id }}/copy"><button>Copy to my decks</button></form>
+</div>
+{% endif %}
+<div class="deck-page">
+  {% include "_deck.html" %}
+  {% include "_deck_stats.html" %}
+</div>
+
+{% include "_print.html" %}
+{% endblock %}

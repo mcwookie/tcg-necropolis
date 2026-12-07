@@ -309,7 +309,7 @@ def test_games_without_a_simulator_offer_none():
 
 def test_web_simulate_page_and_run(client):  # noqa: F811
     r = client.post("/decks", data={"game": "ahlcg", "identity": "01001"}, follow_redirects=False)
-    deck_id = r.headers["location"].rsplit("/", 1)[1]
+    deck_id = r.headers["location"].split("/")[2]
     client.post(f"/decks/{deck_id}/slots/01016?delta=2")
     assert f'href="/decks/{deck_id}/simulate"' in client.get(f"/decks/{deck_id}").text
     page = client.get(f"/decks/{deck_id}/simulate")
@@ -326,7 +326,7 @@ def test_web_simulate_compares_two_decks(client):  # noqa: F811
     for qty in (1, 2):
         r = client.post("/decks", data={"game": "ahlcg", "identity": "01001", "name": f"Deck {qty}"},
                         follow_redirects=False)
-        ids.append(r.headers["location"].rsplit("/", 1)[1])
+        ids.append(r.headers["location"].split("/")[2])
         client.post(f"/decks/{ids[-1]}/slots/01016?delta={qty}")
     a, b = ids
     page = client.get(f"/decks/{a}/simulate").text

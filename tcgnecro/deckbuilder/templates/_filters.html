@@ -168,5 +168,5 @@
     </select>
     <label class="check" style="margin-top:8px"><input type="checkbox" name="copies" value="one" {{ "checked" if not every_copy }}> One line per card (hide duplicate copies)</label>
   {% endif %}
-  <p><a class="small" href="{{ reset_url if reset_url is defined else '/decks/' ~ deck.id }}">Reset filters</a></p>
+  <p><a class="small" href="{{ reset_url if reset_url is defined else '/decks/' ~ deck.id ~ '/edit' }}">Reset filters</a></p>
 </form>

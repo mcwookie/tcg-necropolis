@@ -230,7 +230,7 @@ def client(tmp_path, monkeypatch):
 def test_web_build_a_marvel_deck(client):
     assert "Spider-Man (Peter Parker)" in client.get("/decks/identities?game=marvel_champions").text
     r = client.post("/decks", data={"game": "marvel_champions", "identity": "01001a"}, follow_redirects=False)
-    deck_id = r.headers["location"].rsplit("/", 1)[1]
+    deck_id = r.headers["location"].split("/")[2]
     page = client.get(f"/decks/{deck_id}").text
     assert "Hero cards" in page and "Choose an aspect" in page and "Black Cat" in page
 

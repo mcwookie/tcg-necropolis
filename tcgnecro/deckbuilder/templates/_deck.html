@@ -2,16 +2,29 @@
   The deck panel. Returned whole after every change. Cards whose count
   changed ("changed") also get their card-list control replaced out of band,
   so the list doesn't need re-fetching.
+  Two modes: `editing` in the builder (counts, name, visibility and choices
+  change here), and read-only on the deck page, where the owner can still
+  write notes, sync, archive and delete. The read-only panel sends
+  X-Deck-View with its requests so the panel that comes back stays read-only.
 #}
 {% from "_macros.html" import card_row, qty_control with context %}
-<aside class="panel deck" id="deck">
-  {% if can_edit %}
-  <input class="title" type="text" name="name" value="{{ deck.name }}" aria-label="Deck name"
-         hx-post="/decks/{{ deck.id }}/meta" hx-trigger="change" hx-target="#deck" hx-swap="outerHTML">
+<aside class="panel deck" id="deck"{% if not editing %} hx-headers='{"X-Deck-View": "1"}'{% endif %}>
+  {% if editing %}
+  <div class="deck-head">
+    <input class="title" type="text" name="name" value="{{ deck.name }}" aria-label="Deck name"
+           hx-post="/decks/{{ deck.id }}/meta" hx-trigger="change" hx-target="#deck" hx-swap="outerHTML">
+    <a class="btn" href="/decks/{{ deck.id }}" title="Back to the deck page">Done</a>
+  </div>
   <label class="f" for="visibility">Who can see this deck</label>
   <select id="visibility" name="visibility" hx-post="/decks/{{ deck.id }}/meta" hx-trigger="change" hx-target="#deck" hx-swap="outerHTML">
     {% for value, label in visibilities.items() %}<option value="{{ value }}" {{ "selected" if value == deck.visibility }}>{{ label }}</option>{% endfor %}
   </select>
+  {% elif can_edit %}
+  <div class="deck-head">
+    <div class="title">{{ deck.name }}</div>
+    <a class="btn" href="/decks/{{ deck.id }}/edit">Edit deck</a>
+  </div>
+  <div class="muted small">{{ visibilities[deck.visibility] }}</div>
   {% else %}
   <div class="title">{{ deck.name }}</div>
   <div class="muted small">by {{ owner_name }}</div>
@@ -38,7 +51,7 @@
 
   {% for s in selections %}
   <label class="f">{{ s.label }}</label>
-  <select name="{{ s.key }}" {{ "disabled" if not can_edit }} hx-post="/decks/{{ deck.id }}/meta" hx-trigger="change" hx-target="#deck" hx-swap="outerHTML">
+  <select name="{{ s.key }}" {{ "disabled" if not editing }} hx-post="/decks/{{ deck.id }}/meta" hx-trigger="change" hx-target="#deck" hx-swap="outerHTML">
     {% for value, label in s.options %}<option value="{{ value }}" {{ "selected" if value == s.value }}>{{ label }}</option>{% endfor %}
   </select>
   {% endfor %}
@@ -63,7 +76,7 @@
     {% for card, qty in rows %}{{ card_row(deck, card, plugin, pool, "dctl", card.id in flagged) }}{% endfor %}
   </div>
   {% else %}
-  <p class="muted small">Add cards from the list.</p>
+  <p class="muted small">{{ "Add cards from the list." if editing else "No cards yet." }}{% if can_edit and not editing %} <a href="/decks/{{ deck.id }}/edit">Add some</a>.{% endif %}</p>
   {% endfor %}
   {# Other parts of the deck, for games that have them (plugin.sections()). #}
   {% for key, label, total, part_groups in parts %}
@@ -74,11 +87,11 @@
     {% for card, qty in rows %}{{ card_row(deck, card, plugin, pool, "dctl", card.id in flagged, key) }}{% endfor %}
   </div>
   {% else %}
-  <p class="muted small">Choose “{{ label }}” under “Add to” to add cards here.</p>
+  <p class="muted small">{% if editing %}Choose “{{ label }}” under “Add to” to add cards here.{% else %}None.{% endif %}</p>
   {% endfor %}
   {% endfor %}
 
-  {% if can_edit %}
+  {% if editing and actions %}
   <div class="deck-actions">
     {% for a in actions %}
     <button type="button" class="ghost" hx-post="/decks/{{ deck.id }}/action/{{ a.key }}" hx-target="#deck" hx-swap="outerHTML">{{ a.label }}</button>

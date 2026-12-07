@@ -337,3 +337,47 @@ heals_damage = "Heals damage; also heals_horror"
 tag = "ArkhamDB tags: hd, hh, fa (firearm), se (seal)..."
 deck_limit = "Copies allowed in a deck"
 subtype = "weakness, basicweakness"
+
+# ---- Deck statistics (the deck page's Statistics section) -------------------
+# Each chart counts copies in the deck by a card field. Reference:
+# docs/DECKBUILDER.md ("Charts").
+
+[[charts]]
+title = "Card types"
+field = "kind"
+
+[[charts]]
+title = "Classes"
+field = "factions"
+colors = true
+help = "Multi-class cards count once for each class"
+
+[[charts]]
+title = "Cost"
+field = "cost"
+type = "curve"
+max = 6
+
+[[charts]]
+title = "Level"
+field = "xp"
+type = "curve"
+max = 5
+
+[[charts]]
+title = "Skill icons"
+field = "skills"
+icons = true
+order = ["willpower", "intellect", "combat", "agility", "wild"]
+help = "Every icon a card can commit, so a card with two icons counts twice"
+
+[[charts]]
+title = "Slots"
+field = "slots"
+icons = true
+
+[[charts]]
+title = "Traits"
+field = "traits"
+split = "."
+limit = 12

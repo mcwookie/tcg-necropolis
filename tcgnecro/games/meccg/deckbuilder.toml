@@ -195,3 +195,31 @@ keyword = "Keywords, one at a time"
 text = "Card text"
 unique = "true or false"
 rarity = "Rarity code"
+
+# ---- Deck statistics (the deck page's Statistics section) -------------------
+# Counts the play deck. Reference: docs/DECKBUILDER.md ("Charts").
+
+[[charts]]
+title = "Card types"
+field = "kind"
+
+[[charts]]
+title = "Mind"
+field = "mind"
+type = "curve"
+help = "Characters' mind"
+
+[[charts]]
+title = "Marshalling points"
+field = "mp"
+type = "curve"
+
+[[charts]]
+title = "Races"
+field = "race"
+
+[[charts]]
+title = "Keywords"
+field = "keywords"
+split = ","
+limit = 12

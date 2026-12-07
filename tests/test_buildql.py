@@ -122,8 +122,8 @@ def test_every_game_config_loads_with_help_fields():
 
 def test_card_list_applies_query_and_reports_errors(client):  # noqa: F811
     r = client.post("/decks", data={"game": "ahlcg", "identity": "01001"}, follow_redirects=False)
-    deck_id = r.headers["location"].rsplit("/", 1)[1]
-    page = client.get(f"/decks/{deck_id}").text
+    deck_id = r.headers["location"].split("/")[2]
+    page = client.get(f"/decks/{deck_id}/edit").text
     assert 'name="query"' in page and "How to write queries" in page
 
     r = client.get(f"/decks/{deck_id}/cards", params={"f": "1", "query": 'trait = "weapon" & level = 2'})

@@ -57,7 +57,7 @@ def client(tmp_path, monkeypatch, fake):
 def import_deck(client, source):
     r = client.post("/decks/import", data={"game": "ahlcg", "source": source}, follow_redirects=False)
     assert r.headers["location"].startswith("/decks/") and "error" not in r.headers["location"], r.headers["location"]
-    return r.headers["location"].rsplit("/", 1)[1]
+    return r.headers["location"].split("/")[2]
 
 
 def test_import_links_the_deck(client, fake):
@@ -164,7 +164,7 @@ def test_routes_permissions_copy_and_unsync(client, fake):
     friend.post("/login", data={"user_id": users.by_name("Friend").id})
     assert friend.post(f"/decks/{deck_id}/sync").status_code == 403
     r = friend.post(f"/decks/{deck_id}/copy", follow_redirects=False)
-    assert store.load(r.headers["location"].rsplit("/", 1)[1]).sync is None   # a copy is your own
+    assert store.load(r.headers["location"].split("/")[2]).sync is None   # a copy is your own
 
     client.post(f"/decks/{deck_id}/unsync")
     assert store.load(deck_id).sync is None

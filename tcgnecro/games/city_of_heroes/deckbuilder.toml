@@ -180,3 +180,25 @@ recharge = "Recharge"
 accuracy = "Accuracy; also defense, health"
 text = "Card text"
 rarity = "Rarity"
+
+# ---- Deck statistics (the deck page's Statistics section) -------------------
+# Reference: docs/DECKBUILDER.md ("Charts").
+
+[[charts]]
+title = "Card types"
+field = "kind"
+
+[[charts]]
+title = "Inspirations"
+field = "inspiration"
+colors = true
+
+[[charts]]
+title = "Recharge"
+field = "recharge"
+type = "curve"
+
+[[charts]]
+title = "Power sets"
+field = "powersets"
+limit = 12
