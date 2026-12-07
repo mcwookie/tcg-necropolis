@@ -215,6 +215,22 @@ Each of your decks has two buttons at the end of its row:
   Published decklists (`/decklist/view/…`) and shared decks (`/deck/view/…`) both work.
   Private decks can't be read through either site's API.
 
+### The deck page
+
+Opening a deck shows it read-only: the investigator (or hero) card shown large, with
+both faces on hover and its details on click, the deck list grouped by type, its checks (size,
+XP, legality), and a **Statistics** section beside it (below it on a phone). The
+charts depend on the game. For Arkham they are card types, classes, the cost curve
+with the average cost, levels, skill icons, slots and the most common traits; each
+bar has its count beside it. Charts count copies in the main deck, so two copies of
+a card count twice.
+
+From the deck page you can print proxies, simulate (Arkham), export a text list or
+JSON, copy, archive or delete the deck, write notes and manage syncing. To change the
+cards, name, visibility or choices such as a secondary class, press **Edit deck**; it
+opens the builder below, and **Done** comes back. A new deck opens straight in the
+builder. Someone else's shared deck has no Edit button: copy it to make your own.
+
 ### The builder
 
 Three columns: **your deck | cards | filters**. The card list is grouped by type, like the deck (Assets, Events, Skills... with a count each), and sorted by name within each group (the **Sort** filter offers other orders); on wide screens each group flows down several columns. On tablets the filters sit above the cards, beside the deck, and on phones everything stacks (the filters fold under a **Filters** bar, search stays in view, and **Deck ↓** jumps to your deck).

@@ -95,17 +95,17 @@ def test_collection_page_saves_per_game(client):
 
 def _new_deck(client, identity="01001"):
     r = client.post("/decks", data={"game": "ahlcg", "identity": identity}, follow_redirects=False)
-    return r.headers["location"].rsplit("/", 1)[1]
+    return r.headers["location"].split("/")[2]
 
 
 def test_owned_filter_defaults_on_once_a_collection_exists(client):
     deck_id = _new_deck(client)
-    page = client.get(f"/decks/{deck_id}").text
+    page = client.get(f"/decks/{deck_id}/edit").text
     assert "Set up your collection" in page                   # no collection: filter disabled
     assert "Machete" in client.get(f"/decks/{deck_id}/cards").text  # not filtered
 
     users.set_owned_packs(me().id, "ahlcg", {"dwl"})          # owns no Machete
-    page = client.get(f"/decks/{deck_id}").text
+    page = client.get(f"/decks/{deck_id}/edit").text
     assert 'name="owned" value="1" checked' in page
     cards = client.get(f"/decks/{deck_id}/cards").text
     assert "Machete" not in cards

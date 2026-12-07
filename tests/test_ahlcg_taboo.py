@@ -126,7 +126,7 @@ def test_no_picker_without_downloaded_lists(pool, monkeypatch):
 
 def test_web_picker_badges_and_details(client, taboos):  # noqa: F811
     r = client.post("/decks", data={"game": "ahlcg", "identity": "01001"}, follow_redirects=False)
-    deck_id = r.headers["location"].rsplit("/", 1)[1]
+    deck_id = r.headers["location"].split("/")[2]
     assert "Taboo list" in client.get(f"/decks/{deck_id}").text
 
     client.post(f"/decks/{deck_id}/meta", data={"taboo_id": "2"})

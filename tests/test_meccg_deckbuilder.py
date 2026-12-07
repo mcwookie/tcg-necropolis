@@ -191,8 +191,8 @@ def client(tmp_path, monkeypatch):
 
 def test_web_sections(client):
     r = client.post("/decks", data={"game": "meccg", "identity": ""}, follow_redirects=False)
-    deck_id = r.headers["location"].rsplit("/", 1)[1]
-    page = client.get(f"/decks/{deck_id}").text
+    deck_id = r.headers["location"].split("/")[2]
+    page = client.get(f"/decks/{deck_id}/edit").text
     assert 'id="add-to"' in page and "Location deck" in page and "Play deck" in page
 
     moria, rivendell = MORIA["unique_id"], RIVENDELL["unique_id"]

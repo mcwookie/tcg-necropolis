@@ -176,3 +176,17 @@ units = "Units in the set"
 force = "Force icons in the set"
 resources = "Resources in the set"
 limited = "true or false"
+
+# ---- Deck statistics (the deck page's Statistics section) -------------------
+# Reference: docs/DECKBUILDER.md ("Charts").
+
+[[charts]]
+title = "Affiliations"
+field = "affiliation"
+colors = true
+
+[[charts]]
+title = "Traits"
+field = "traits"
+split = ","
+limit = 12

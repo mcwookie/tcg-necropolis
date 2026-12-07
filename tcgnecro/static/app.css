@@ -183,6 +183,46 @@ table.decks td.row-actions button { padding: 3px 9px; }
 .group h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 14px 0 4px; }
 .deck h2.part { font-size: 15px; margin: 18px 0 2px; padding-top: 10px; border-top: 1px solid var(--line); }
 .deck-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.deck-head { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+.deck-head .title { min-width: 0; flex: 1; }
+.deck-head .btn { flex: none; }
+
+/* ---- the deck page (read-only deck | statistics; one column on phones) ---- */
+.deck-page { display: grid; grid-template-columns: clamp(380px, 32vw, 540px) minmax(0, 1fr); gap: 16px;
+             padding: 16px; align-items: start; }
+.deck-page > .deck { position: static; max-height: none; }
+/* The identity card shown large on the deck page (hover: both faces; click: details). */
+.deck-page .ident-card { align-items: flex-start; gap: 14px; }
+.deck-page .ident-card img { width: 130px; border-radius: 6px; }
+.deck-page .ident-card img.landscape { width: min(220px, 55%); }
+.deck-page .ident-card .name { font-size: 16px; font-weight: 600; }
+@media (max-width: 800px) { .deck-page { grid-template-columns: minmax(0, 1fr); padding: 10px; gap: 12px; } }
+.deck-stats h2 { font-size: 18px; margin: 0 0 12px; }
+.charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 22px 28px; }
+.chart { margin: 0; min-width: 0; }
+.chart figcaption { display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
+                    font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-bottom: 8px; }
+.chart .chart-avg { text-transform: none; letter-spacing: 0; font-size: 13px; }
+.chart .chart-avg b { color: var(--text); font-size: 15px; }
+.chart-note { font-size: 12px; color: var(--muted); margin: 6px 0 0; }
+/* Bars: label | bar | count. Bars start at the label column (the baseline)
+   and round only their far end. */
+.bar-row { display: grid; grid-template-columns: minmax(0, 9.5em) minmax(0, 1fr) 2.2em; gap: 8px; align-items: center;
+           font-size: 14px; padding: 2px 0; }
+.bar-row:hover { background: var(--hover); }
+.bar-row .lbl { display: flex; gap: 5px; align-items: center; min-width: 0; }
+.bar-row .lbl > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-row .track { height: 12px; }
+.bar-row .fill { display: block; height: 100%; min-width: 2px; background: var(--accent); border-radius: 0 4px 4px 0; }
+.bar-row .n { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+/* Curve: a column per value, its count above it and the value below. */
+.curve-cols { display: flex; align-items: stretch; gap: 2px; height: 140px; border-bottom: 1px solid var(--line); }
+.curve-cols .col { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; position: relative; }
+.curve-cols .col:hover { background: var(--hover); }
+.curve-cols .n { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 18px; }
+.curve-cols .fill { display: block; width: min(70%, 34px); background: var(--accent); border-radius: 4px 4px 0 0; }
+.curve-cols .x { position: absolute; bottom: -20px; font-size: 13px; color: var(--muted); }
+.chart.curve .curve-cols { margin-bottom: 22px; }
 
 /* ---- card text and detail ---- */
 .card-text { font-size: 14px; }

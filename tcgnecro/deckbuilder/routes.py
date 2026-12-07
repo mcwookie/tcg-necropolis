@@ -1,6 +1,8 @@
 """Deck builder web pages, mounted under /decks.
 
-Pages are server-rendered with Jinja; HTMX swaps in fragments as you work:
+Pages are server-rendered with Jinja. GET /decks/{id} is the deck page: the
+deck read-only, with its statistics (deckbuilder/stats.py). GET
+/decks/{id}/edit is the builder, where HTMX swaps in fragments as you work:
 
 - the filter form re-fetches the card list (GET /decks/{id}/cards)
 - +/- buttons POST to /decks/{id}/slots/{card} and get back the deck panel,
@@ -29,7 +31,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from tcgnecro import db, ownership, users
 from tcgnecro.auth import current_user
 from tcgnecro.decklist import CardRequest, resolve
-from tcgnecro.deckbuilder import buildql, filters, registry, simulate, store, sync
+from tcgnecro.deckbuilder import buildql, filters, registry, simulate, stats, store, sync
 from tcgnecro.deckbuilder.model import MAIN, VISIBILITIES, Deck, DeckCard, now
 from tcgnecro.games import card_backs
 from tcgnecro.pdf import CUT_LINES, LAYOUTS, PAGE_SIZES, PdfOptions, generate_pdf
@@ -83,8 +85,19 @@ def _game(game_id: str):
         conn.close()
 
 
-def _deck_context(request: Request, deck: Deck, plugin, pool, message: str | None = None) -> dict:
-    """Everything the deck panel template needs."""
+# Sent by the deck panel on the read-only deck page, so the panels it gets
+# back (after saving notes, syncing) stay read-only.
+VIEW_HEADER = "X-Deck-View"
+
+
+def _deck_context(request: Request, deck: Deck, plugin, pool, message: str | None = None,
+                  editing: bool | None = None) -> dict:
+    """Everything the deck panel template needs. `editing` says whether it's
+    the builder's panel (card counts, name and choices can change) or the deck
+    page's; by default, whichever page the request came from."""
+    if editing is None:
+        editing = VIEW_HEADER not in request.headers
+    can_edit = deck.editable_by(current_user(request))
     pool = plugin.deck_pool(deck, pool)
     problems = plugin.validate(deck, pool)
     flagged = {cid for p in problems for cid in p.card_ids}
@@ -121,7 +134,8 @@ def _deck_context(request: Request, deck: Deck, plugin, pool, message: str | Non
         "actions": plugin.actions(deck, pool),
         "missing_images": sum(1 for cid, _ in plugin.print_list(deck) if pool.resolve(cid) not in pool.images),
         "message": message,
-        "can_edit": deck.editable_by(current_user(request)),
+        "can_edit": can_edit,
+        "editing": editing and can_edit,
         "owned": owned,
         "not_owned": None if owned is None else sum(
             qty for cid, qty in plugin.print_list(deck) if pool.resolve(cid) not in owned),
@@ -176,7 +190,8 @@ def _card_rows(request: Request, deck: Deck, plugin, pool, offset: int = 0) -> d
                     if plugin.sections() else [],
         "sort_key": sort_key or (plugin.config.sorts[0].key if plugin.config.sorts else None),
         "owned": owned,
-        "can_edit": deck.editable_by(current_user(request)),
+        "can_edit": (mine := deck.editable_by(current_user(request))),
+        "editing": mine,
     }
 
 
@@ -306,7 +321,7 @@ def create_deck(request: Request, game: str = Form(...), identity: str = Form(""
                 identity=card.id if card else None, owner=current_user(request).id)
     plugin.start_deck(deck, pool)
     store.save(deck)
-    return RedirectResponse(f"/decks/{deck.id}", 303)
+    return RedirectResponse(f"/decks/{deck.id}/edit", 303)   # a new deck needs cards
 
 
 @router.post("/import")
@@ -323,20 +338,39 @@ def import_deck(request: Request, game: str = Form(...), source: str = Form(...)
     return RedirectResponse(f"/decks/{deck.id}", 303)
 
 
-# ----- the builder ----------------------------------------------------------------
+# ----- the deck page and the builder ------------------------------------------------
 
-@router.get("/{deck_id}", response_class=HTMLResponse)
-def builder(request: Request, deck_id: str):
-    deck = _load(request, deck_id)
-    plugin, pool = _game(deck.game)
-    ctx = _deck_context(request, deck, plugin, pool) | _card_rows(request, deck, plugin, pool)
-    ctx |= {
+def _page_context(deck: Deck, plugin) -> dict:
+    """What both full pages need besides the deck panel (the print dialog)."""
+    return {
         "config": plugin.config,
         "page_sizes": list(PAGE_SIZES), "layouts": LAYOUTS, "cut_lines": CUT_LINES,
         "back_labels": sorted({b.label for b in card_backs(deck.game)}),
         "changed": [],
         "crumb_game": deck.game,
     }
+
+
+@router.get("/{deck_id}", response_class=HTMLResponse)
+def deck_page(request: Request, deck_id: str):
+    """The deck, read-only, with its statistics. Its owner edits it from here."""
+    deck = _load(request, deck_id)
+    plugin, base = _game(deck.game)
+    ctx = _deck_context(request, deck, plugin, base, editing=False) | _page_context(deck, plugin)
+    ctx["charts"] = stats.deck_charts(plugin, deck, ctx["pool"])
+    return templates.TemplateResponse(request, "deck.html", ctx)
+
+
+@router.get("/{deck_id}/edit", response_class=HTMLResponse)
+def builder(request: Request, deck_id: str):
+    """The deck builder: the deck, the cards it can take and the filters.
+    Someone else's deck goes back to its read-only page."""
+    deck = _load(request, deck_id)
+    if not deck.editable_by(current_user(request)):
+        return RedirectResponse(f"/decks/{deck_id}", 303)
+    plugin, pool = _game(deck.game)
+    ctx = _deck_context(request, deck, plugin, pool, editing=True) | _card_rows(request, deck, plugin, pool)
+    ctx |= _page_context(deck, plugin)
     return templates.TemplateResponse(request, "builder.html", ctx)
 
 
@@ -348,7 +382,7 @@ def card_list(request: Request, deck_id: str, offset: int = 0):
     response = templates.TemplateResponse(request, "_cards.html", ctx)
     if offset == 0:
         # Keep the filters in the address bar, so reload and back work.
-        response.headers["HX-Push-Url"] = f"/decks/{deck_id}?{ctx['query']}"
+        response.headers["HX-Push-Url"] = f"/decks/{deck_id}/edit?{ctx['query']}"
     return response
 
 

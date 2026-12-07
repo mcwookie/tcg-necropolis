@@ -1,5 +1,6 @@
 {# Shared pieces for the builder templates. Import "with context": the
-   controls read `can_edit` (False when viewing someone else's deck). #}
+   controls read `editing` (False on the read-only deck page, and for
+   someone else's deck). #}
 
 {# The −/qty/+ control. `prefix` keeps ids unique: "ctl" in the card list
    (these get out-of-band updates), "dctl" in the deck panel. With oob=True
@@ -11,7 +12,7 @@
 {% set n = deck.count(card.id, section) %}
 {% set limit = plugin.section_limit(card, deck, section) if plugin.allowed_in(card, section) else 0 %}
 {% set url = "/decks/" ~ deck.id ~ "/slots/" ~ card.id ~ ("?section=" ~ section ~ "&" if section != "main" else "?") %}
-{% if not can_edit %}<span class="ctl"><span class="qty">{{ n }}</span></span>{% else %}
+{% if not editing %}<span class="ctl"><span class="qty">{{ n }}</span></span>{% else %}
 <span class="ctl" id="{{ prefix }}-{% if prefix != 'ctl' and section != 'main' %}{{ section }}-{% endif %}{{ card.id }}" {% if oob %}hx-swap-oob="true"{% endif %}>
   <button type="button" title="Remove one" {{ "disabled" if n == 0 }}
           hx-post="{{ url }}delta=-1" hx-vals='js:{list_section: (document.getElementById("add-to") || {}).value || "main"}'

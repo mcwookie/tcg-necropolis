@@ -96,11 +96,11 @@ def test_card_detail_has_no_deck_legality(client):
 
 def test_deck_builder_filters_still_render(client):
     r = client.post("/decks", data={"game": "ahlcg", "identity": "01001"}, follow_redirects=False)
-    deck_id = r.headers["location"].rsplit("/", 1)[1]
-    page = client.get(f"/decks/{deck_id}").text
+    deck_id = r.headers["location"].split("/")[2]
+    page = client.get(f"/decks/{deck_id}/edit").text
     assert f'hx-get="/decks/{deck_id}/cards"' in page and 'name="legal"' in page
     assert 'name="set"' not in page and "in_deck" in page
-    assert f'href="/decks/{deck_id}">Reset filters' in page
+    assert f'href="/decks/{deck_id}/edit">Reset filters' in page
     assert f'/decks/{deck_id}/card/01016' in page
 
 

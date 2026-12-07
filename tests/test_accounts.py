@@ -135,14 +135,14 @@ def test_private_shared_and_copy(app):
     assert bob.post("/decks/a1/meta", data={"name": "Mine now"}).status_code == 403
     assert bob.post("/decks/a1/delete").status_code == 403
     r = bob.post("/decks/a1/copy", follow_redirects=False)
-    copy = store.load(r.headers["location"].rsplit("/", 1)[1])
+    copy = store.load(r.headers["location"].split("/")[2])
     assert copy.owner == users.by_name("Bob").id and copy.visibility == "private"
     assert copy.slots == {"01016": 2}
 
     # A copy is a fresh, unarchived deck even when the original is archived.
     store.update("a1", lambda d: setattr(d, "archived", "2026-01-01T00:00:00+00:00"))
     r = alice.post("/decks/a1/copy", follow_redirects=False)
-    mine = store.load(r.headers["location"].rsplit("/", 1)[1])
+    mine = store.load(r.headers["location"].split("/")[2])
     assert mine.archived is None and mine.name == "Alice's deck (copy)" and mine.slots == {"01016": 2}
     store.update("a1", lambda d: setattr(d, "archived", None))
 

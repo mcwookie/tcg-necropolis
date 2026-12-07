@@ -54,7 +54,8 @@ ArkhamDB API ──► data/cache/ahlcg/*.json ──► games/ahlcg load_catalo
 | `deckbuilder/buildql.py` | The Query box's language (BuildQL), run after the filters ([BUILDQL.md](BUILDQL.md)) |
 | `deckbuilder/markup.py` | Card text → safe HTML (escape, allow-list, `[icons]`, `[[Traits]]`) |
 | `deckbuilder/store.py` | Deck JSON files: load/save/update/list/delete |
-| `deckbuilder/routes.py` | FastAPI routes under `/decks` |
+| `deckbuilder/routes.py` | FastAPI routes under `/decks`: the read-only deck page (`/decks/{id}`) and the builder (`/decks/{id}/edit`) |
+| `deckbuilder/stats.py` | The deck page's Statistics: counts the main deck for each `[[charts]]` entry |
 | `deckbuilder/viewer.py` | The card viewer, `/games/{game}/cards`: the card list and filters with no deck (below) |
 | `deckbuilder/simulate.py` | Deck simulation, game-agnostic part: settings form, report types, band chart ([SIMULATOR.md](SIMULATOR.md)) |
 | `deckbuilder/effects/` | Card effects engine, game-agnostic: expressions, entry compiling and checking, running effect lists, table loading (below) |
@@ -196,6 +197,30 @@ and then it starts switched on regardless of `default`. Add it to any game's TOM
 "Only cards I own". Ownership is computed from card *versions*, so cards reprinted in a
 pack the profile owns count, and reprint codes resolve through `pool.aliases`.
 
+**Charts:** each `[[charts]]` entry is one chart in the Statistics section of the
+deck page (`deckbuilder/stats.py`, drawn by `_deck_stats.html` as plain HTML). Charts
+count copies in the deck's main part (`deck.slots`); one with nothing to count is left
+out.
+
+```toml
+[[charts]]
+title = "Skill icons"
+field = "skills"         # attrs key; a list counts each item ("two willpower" counts twice)
+type = "bars"            # "bars" (default): a bar per value; "curve": a column per whole number, with the average
+split = "."              # a string holding several values ("Item. Weapon.")
+order = ["willpower", "intellect"]   # values shown first, in this order; the rest by count
+skip = ["mythos"]        # values left out
+labels = { wild = "Wild" }  # otherwise: group label, a filter option's label for the same field, or the value
+colors = true            # color bars from [colors]
+icons = true             # draw the game's icon (static/icons/<game>/<slug>.svg) beside each label
+limit = 12               # bars: show this many, and say how many more there are
+max = 6                  # curve: the last column holds this and above ("6+")
+help = "Shown under the chart"
+```
+
+Curves leave out values that aren't whole numbers of 0 or more (no cost, ArkhamDB's
+X cost of -2) and say how many cards that was.
+
 **Queries:** the `[query]` table names the fields the Query box understands (BuildQL).
 Its format is in [BUILDQL.md](BUILDQL.md#for-maintainers). Without it, every key of the
 cards' `attrs` and raw data still works by its own name.
@@ -251,6 +276,13 @@ read the old layout. The app refuses to load decks written by a newer version, r
 than silently dropping fields.
 
 ## How the page updates (HTMX)
+
+`GET /decks/{id}` is the read-only deck page (`deck.html`): the deck panel and its
+statistics. `GET /decks/{id}/edit` is the builder (`builder.html`); it sends anyone
+but the owner back to the deck page, and new decks open in it. Both use the same deck
+panel (`_deck.html`), with `editing` true only in the builder. On the deck page the
+panel sends an `X-Deck-View` header with its requests (notes, sync), so the panel that
+comes back stays read-only.
 
 | User action | Request | Response |
 |---|---|---|

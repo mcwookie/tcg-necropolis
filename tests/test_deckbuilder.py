@@ -248,11 +248,11 @@ def test_web_create_edit_export(client):
     assert client.get("/decks").status_code == 200
     assert "Roland Banks" in client.get("/decks/identities?game=ahlcg").text
     r = client.post("/decks", data={"game": "ahlcg", "identity": "01001"}, follow_redirects=False)
-    deck_id = r.headers["location"].rsplit("/", 1)[1]
+    deck_id = r.headers["location"].split("/")[2]
     assert client.get(f"/decks/{deck_id}").status_code == 200
 
     r = client.get(f"/decks/{deck_id}/cards?f=1&legal=1&q=machete")
-    assert "Machete" in r.text and r.headers["HX-Push-Url"].startswith(f"/decks/{deck_id}?")
+    assert "Machete" in r.text and r.headers["HX-Push-Url"].startswith(f"/decks/{deck_id}/edit?")
 
     for _ in range(3):
         r = client.post(f"/decks/{deck_id}/slots/01016?delta=1")
@@ -298,8 +298,8 @@ def test_landscape_cards_show_upright_in_the_builder(client):
     assert registry.pool(conn, "ahlcg").get("01001").rotate == 270
 
     r = client.post("/decks", data={"game": "ahlcg", "identity": "01001"}, follow_redirects=False)
-    deck_id = r.headers["location"].rsplit("/", 1)[1]
-    page = client.get(f"/decks/{deck_id}").text
+    deck_id = r.headers["location"].split("/")[2]
+    page = client.get(f"/decks/{deck_id}/edit").text
     assert "/thumb/ahlcg/scans/01001@core.png?r=270" in page             # deck panel investigator
     assert "/thumb/ahlcg/scans/01016@core.png\"" in page                  # assets untouched
     detail = client.get(f"/decks/{deck_id}/card/01001").text
@@ -321,7 +321,7 @@ def test_investigator_shows_front_and_back(client):
     Image.new("RGB", (63, 88)).save(folder / "01001@core.png")
     collections.reindex(conn, warn=lambda _: None)
     r = client.post("/decks", data={"game": "ahlcg", "identity": "01001"}, follow_redirects=False)
-    deck_id = r.headers["location"].rsplit("/", 1)[1]
+    deck_id = r.headers["location"].split("/")[2]
     page = client.get(f"/decks/{deck_id}").text
     assert "data-sides='" not in page and 'data-thumb="/thumb/ahlcg/scans/01001@core.png?r=270"' in page
 
@@ -345,7 +345,7 @@ def test_investigator_shows_front_and_back(client):
 def test_card_list_is_grouped_by_type_and_sorted_by_name(client, monkeypatch):
     import re
     r = client.post("/decks", data={"game": "ahlcg", "identity": "01001"}, follow_redirects=False)
-    deck_id = r.headers["location"].rsplit("/", 1)[1]
+    deck_id = r.headers["location"].split("/")[2]
     page = client.get(f"/decks/{deck_id}/cards?f=1&kind=asset&kind=event&kind=skill").text
     headings = re.findall(r'<h3 class="list-group">([^<]+)</h3>', page)
     assert [h.split(" (")[0] for h in headings] == ["Assets", "Events", "Skills"]   # the config's group order
