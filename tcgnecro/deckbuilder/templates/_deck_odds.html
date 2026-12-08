@@ -1,0 +1,114 @@
+{#
+  The deck page's Draw odds (deckbuilder/stats.py, draw_odds): for each value
+  of some charts, the chance of at least one such card in the opening hand
+  and by a chosen turn. The server fills in the starting turn; the stepper
+  recomputes the last column here with the same formula as stats.chance.
+#}
+{% set unit = "Turn" if odds.per_turn else "Cards drawn" %}
+<section class="panel deck-odds" aria-labelledby="odds-title" id="draw-odds"
+         data-kept="{{ odds.kept }}" data-redrawn="{{ odds.redrawn }}" data-hand="{{ odds.hand }}"
+         data-per-turn="{{ odds.per_turn }}" data-last="{{ odds.last_step }}">
+  <div class="odds-head">
+    <h2 id="odds-title">Draw odds</h2>
+    <div class="odds-step" role="group" aria-label="{{ unit }}">
+      <label for="odds-step">{{ "By turn" if odds.per_turn else "Then draw" }}</label>
+      <button type="button" class="ghost small" data-step="-1" aria-label="Earlier">&minus;</button>
+      <input id="odds-step" type="number" inputmode="numeric" min="{{ 1 if odds.per_turn else 0 }}" max="{{ odds.last_step }}"
+             value="{{ odds.step }}">
+      <button type="button" class="ghost small" data-step="1" aria-label="Later">+</button>
+    </div>
+  </div>
+  <p class="muted small odds-summary">
+    {{ odds.cards }} card{{ "s" if odds.cards != 1 }} to draw from{% if odds.redrawn %}, {{ odds.redrawn }} of them
+    redrawn if they're in the opening hand{% endif %}. Opening hand: {{ [odds.hand, odds.kept]|min }} cards;
+    <span class="odds-seen">{{ odds.seen(odds.step) }}</span> seen by the {{ "turn" if odds.per_turn else "draw" }} chosen.
+    {% if odds.help %}{{ odds.help }}.{% endif %}
+  </p>
+  <div class="odds-groups">
+  {% for group in odds.groups %}
+  <details class="odds-group" {{ "open" if loop.index <= 2 }}>
+    <summary>{{ group.title }} <span class="muted">({{ group.rows|length }})</span></summary>
+    <table class="odds">
+      <thead><tr>
+        <th scope="col"></th>
+        <th scope="col" class="num" title="Copies in the deck">Cards</th>
+        <th scope="col" class="num">Opening hand</th>
+        <th scope="col" class="num"><span class="odds-col">{{ ("Turn %d" % odds.step) if odds.per_turn else ("+%d cards" % odds.step) }}</span></th>
+      </tr></thead>
+      <tbody>
+      {% for row in group.rows %}
+      <tr data-kept="{{ row.kept }}" data-redrawn="{{ row.redrawn }}">
+        <th scope="row"><span class="lbl">{{ row.icon }}<span>{{ row.label }}</span></span></th>
+        <td class="num copies">{{ row.copies }}</td>
+        <td class="num p" style="--p: {{ (row.opening * 100)|round(1) }}%">{{ row.opening|pct }}</td>
+        <td class="num p later" style="--p: {{ (row.later * 100)|round(1) }}%">{{ row.later|pct }}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% if group.missing %}<p class="chart-note">{{ group.missing }} card{{ "s have" if group.missing != 1 else " has" }} no {{ group.title|lower }}.</p>{% endif %}
+  </details>
+  {% endfor %}
+  </div>
+  <script>
+  (function () {
+    var root = document.getElementById("draw-odds");
+    var input = document.getElementById("odds-step");
+    var D = function (el, k) { return parseInt(el.getAttribute("data-" + k), 10) || 0; };
+    var deckKept = D(root, "kept"), deckRedrawn = D(root, "redrawn"), hand = D(root, "hand"), perTurn = D(root, "per-turn");
+    // C(n, k) / C(total, k), as stats._ratio
+    function ratio(n, k, total) {
+      if (k <= 0) return 1;
+      if (n < k) return 0;
+      var r = 1;
+      for (var i = 0; i < k; i++) r *= (n - i) / (total - i);
+      return r;
+    }
+    // as stats.chance
+    function chance(kept, redrawn, later) {
+      var h = Math.min(hand, deckKept), rest = deckKept + deckRedrawn - h;
+      later = Math.min(Math.max(later, 0), rest);
+      var none = deckKept ? ratio(deckKept - kept, h, deckKept) : 1;
+      if (none && later) none *= ratio(rest - kept - redrawn, later, rest);
+      return 1 - none;
+    }
+    // as the pct filter
+    function pct(p) {
+      if (p >= 1) return "100%";
+      if (p <= 0) return "0%";
+      if (p < 0.005) return "<1%";
+      if (p > 0.995) return ">99%";
+      return Math.round(p * 100) + "%";
+    }
+    function update() {
+      var min = parseInt(input.min, 10), max = parseInt(input.max, 10);
+      var step = parseInt(input.value, 10);
+      if (isNaN(step)) return;
+      step = Math.min(Math.max(step, min), max);
+      var later = perTurn ? perTurn * Math.max(step - 1, 0) : Math.max(step, 0);
+      root.querySelector(".odds-seen").textContent = Math.min(hand, deckKept) + later;
+      root.querySelectorAll(".odds-col").forEach(function (el) {
+        el.textContent = perTurn ? "Turn " + step : "+" + step + " cards";
+      });
+      root.querySelectorAll("tbody tr").forEach(function (tr) {
+        var p = chance(D(tr, "kept"), D(tr, "redrawn"), later), td = tr.querySelector(".later");
+        td.textContent = pct(p);
+        td.style.setProperty("--p", (p * 100).toFixed(1) + "%");
+      });
+    }
+    input.addEventListener("input", update);
+    input.addEventListener("change", function () {
+      var v = parseInt(input.value, 10), min = parseInt(input.min, 10), max = parseInt(input.max, 10);
+      input.value = isNaN(v) ? min : Math.min(Math.max(v, min), max);
+      update();
+    });
+    root.querySelectorAll("[data-step]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var v = (parseInt(input.value, 10) || 0) + parseInt(b.getAttribute("data-step"), 10);
+        input.value = Math.min(Math.max(v, parseInt(input.min, 10)), parseInt(input.max, 10));
+        update();
+      });
+    });
+  })();
+  </script>
+</section>

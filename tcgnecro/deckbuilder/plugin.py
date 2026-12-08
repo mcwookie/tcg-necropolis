@@ -112,6 +112,17 @@ class DeckbuilderPlugin:
     def stats(self, deck: Deck, pool: Pool) -> list[Stat]:
         return [Stat("Cards", str(deck.total()))]
 
+    def draw_deck(self, deck: Deck, pool: Pool) -> list[tuple[DeckCard, int, bool]]:
+        """The cards shuffled into the deck you draw from, for the deck page's
+        Draw odds: (card, copies, redrawn), where redrawn means a copy that
+        comes up in the opening hand is set aside, replaced and shuffled back
+        (Arkham weaknesses). The default is the deck's main part as it is."""
+        return [(card, qty, False) for cid, qty in deck.slots.items() if qty > 0 and (card := pool.get(cid))]
+
+    def hand_size(self, deck: Deck, pool: Pool) -> int:
+        """Opening hand size, for Draw odds."""
+        return self.config.draws.hand if self.config.draws else 0
+
     def actions(self, deck: Deck, pool: Pool) -> list[Action]:
         """Extra buttons on the deck page."""
         return []

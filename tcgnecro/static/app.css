@@ -229,6 +229,39 @@ table.decks td.row-actions button { padding: 3px 9px; }
 .curve-cols .fill { display: block; width: min(70%, 34px); background: var(--accent); border-radius: 4px 4px 0 0; }
 .curve-cols .x { position: absolute; bottom: -20px; font-size: 13px; color: var(--muted); }
 .chart.curve .curve-cols { margin-bottom: 22px; }
+/* Draw odds: a table per chart, each chance shaded by its size. */
+.deck-side { display: grid; gap: 16px; min-width: 0; }
+@media (max-width: 800px) { .deck-side { gap: 12px; } }
+.odds-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; }
+.odds-head h2 { font-size: 18px; margin: 0; }
+.odds-step { display: flex; align-items: center; gap: 4px; font-size: 14px; }
+.odds-step label { margin-right: 4px; color: var(--muted); }
+.odds-step input { width: 3.6em; text-align: center; }
+.odds-step button { min-width: 2em; }
+.odds-summary { margin: 8px 0 10px; }
+.odds-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 4px 28px; align-items: start; }
+.odds-group { border-top: 1px solid var(--line); padding: 8px 0 4px; min-width: 0; }
+.odds-group summary { cursor: pointer; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 4px 0; }
+.odds-group[open] summary { margin-bottom: 4px; }
+table.odds { width: 100%; border-collapse: collapse; font-size: 14px; table-layout: fixed; }
+table.odds th, table.odds td { padding: 3px 6px 6px; }
+table.odds thead th { font-size: 12px; font-weight: 600; color: var(--muted); text-align: left; white-space: nowrap; }
+table.odds thead th:nth-child(2) { width: 3.6em; }
+table.odds thead th:nth-child(3), table.odds thead th:nth-child(4) { width: 6.4em; }
+table.odds th[scope=row] { font-weight: normal; text-align: left; }
+table.odds .lbl { display: flex; gap: 5px; align-items: center; min-width: 0; }
+table.odds .lbl > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+table.odds .num { text-align: right; font-variant-numeric: tabular-nums; }
+table.odds .copies { color: var(--muted); }
+table.odds td.p { font-weight: 600;
+  background: linear-gradient(to right, var(--accent) var(--p, 0%), color-mix(in srgb, var(--accent) 14%, transparent) var(--p, 0%))
+              no-repeat left bottom / 100% 3px; }
+table.odds tbody tr:hover { background: var(--hover); }
+@media (max-width: 420px) {
+  table.odds thead th:nth-child(3), table.odds thead th:nth-child(4) { width: 5.2em; }
+  table.odds th, table.odds td { padding: 3px 4px 6px; }
+  table.odds thead th { white-space: normal; vertical-align: bottom; }
+}
 
 /* ---- card text and detail ---- */
 .card-text { font-size: 14px; }

@@ -102,6 +102,23 @@ class ChartConfig(BaseModel):
     help: str | None = None
 
 
+class DrawsConfig(BaseModel):
+    """The deck page's Draw odds (deckbuilder/stats.py, draw_odds): the
+    chance of having at least one card of each value of some charts in the
+    opening hand, and by a later turn.
+
+    Which cards are shuffled into the draw deck, which are drawn again if
+    they come up in the opening hand, and the hand size are the plugin's
+    (draw_deck, hand_size); `hand` is the size when the plugin doesn't say.
+    """
+
+    hand: int = 5
+    per_turn: int = 0      # cards drawn each turn after the first; 0: count cards drawn, not turns
+    default: int = 3       # turn shown at first (or, with per_turn 0, cards drawn after the hand)
+    charts: list[str] = Field(default_factory=list)  # chart titles to use, in this order; empty: all
+    help: str | None = None
+
+
 class ArtConfig(BaseModel):
     """Where the illustration sits on each kind of card, for the small art
     crops beside card names (tcgnecro/art.py). Boxes are [x, y, width, height]
@@ -160,6 +177,7 @@ class GameConfig(BaseModel):
     query: QueryConfig = Field(default_factory=QueryConfig)
     charts: list[ChartConfig] = Field(default_factory=list)  # the deck page's Statistics
     art: ArtConfig | None = None       # card art crops beside names; none means no art
+    draws: DrawsConfig | None = None   # the deck page's Draw odds; none means no odds
 
     @classmethod
     def load(cls, path: Path) -> "GameConfig":

@@ -7,7 +7,7 @@ Build decks and print proxies for out-of-print card games, using your own card s
   here, and any deck goes straight to the proxy printer. A query box takes
   arkham.build-style BuildQL (`trait = "spell" & level >= 2`) for finer card searches.
   Each deck has a read-only page with statistics (card types, cost curve, icons,
-  traits...), and an Edit button that opens the builder.
+  traits...), draw odds for the opening hand and later turns, and an Edit button that opens the builder.
 - **Card viewer:** browse every card in a game, encounter cards included, with the same
   filters and no deck needed; pick any number of sets to see what's in them and print
   them as proxies.

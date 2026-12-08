@@ -14,7 +14,10 @@
 {% endif %}
 <div class="deck-page">
   {% include "_deck.html" %}
-  {% include "_deck_stats.html" %}
+  <div class="deck-side">
+    {% include "_deck_stats.html" %}
+    {% if odds %}{% include "_deck_odds.html" %}{% endif %}
+  </div>
 </div>
 
 {% include "_print.html" %}

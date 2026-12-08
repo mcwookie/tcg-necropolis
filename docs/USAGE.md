@@ -233,6 +233,18 @@ with the average cost, levels, skill icons, slots and the most common traits; ea
 bar has its count beside it. Charts count copies in the main deck, so two copies of
 a card count twice.
 
+Under the charts, **Draw odds** gives the chance of having at least one card of each
+type, cost, skill icon, slot and trait (for Arkham; other games use their own
+charts) in your opening hand, and by a later turn. Use the − and + buttons, or type a
+number, to pick the turn; that column updates as you go. Arkham odds follow the
+rules for setup: weaknesses drawn in the opening hand are set aside and replaced,
+then shuffled back, and permanents start in play so they're never drawn. After the
+opening hand they count one card per upkeep, so turn 3 means 7 cards seen. They
+don't count mulligans or extra draws from card effects. Marvel Champions uses your
+hero's hand size, and MECCG a hand of 8; in those two games the stepper counts cards
+drawn after the opening hand, since how many you draw each round depends on play.
+Each table can be folded away by clicking its heading.
+
 From the deck page you can print proxies, simulate (Arkham), export a text list or
 JSON, copy, archive or delete the deck, write notes and manage syncing. To change the
 cards, name, visibility or choices such as a secondary class, press **Edit deck**; it
