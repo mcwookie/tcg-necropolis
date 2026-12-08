@@ -140,3 +140,20 @@ def card_art(card, pool, plugin) -> str | None:
 templates.env.globals.update(card_art=card_art, game_name=game_name, static_url=static_url, thumb_list=thumb_list, side_thumbs=side_thumbs, thumb_url=db.thumb_url, image_url=db.image_url, source_url=SOURCE_URL,
                              ago=ago, when=when, user_timezone=user_timezone,
                              user_theme=user_theme)
+
+
+def pct(p: float) -> str:
+    """A probability as a whole percentage, never rounding a possible event
+    to 0% or 100% (the deck page's Draw odds; its script does the same)."""
+    if p >= 1:
+        return "100%"
+    if p <= 0:
+        return "0%"
+    if p < 0.005:
+        return "<1%"
+    if p > 0.995:
+        return ">99%"
+    return f"{round(p * 100)}%"
+
+
+templates.env.filters["pct"] = pct

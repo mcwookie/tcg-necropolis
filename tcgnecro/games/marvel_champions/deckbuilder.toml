@@ -243,6 +243,16 @@ field = "traits"
 split = "."
 limit = 12
 
+# ---- Draw odds (deck page; deckbuilder/stats.py draw_odds) ------------------
+# The opening hand is the hero's hand size (hand_size in deckbuilder.py).
+# Draws depend on how many cards you play, so the later column counts cards
+# drawn after the opening hand rather than rounds.
+[draws]
+hand = 5
+default = 6
+charts = ["Card types", "Cost", "Resources", "Traits"]
+help = "Chance of at least one such card, before any mulligan; the opening hand is your hero's hand size"
+
 # ---- Card art crops (beside card names; tcgnecro/art.py) --------------------
 # Where the illustration sits: [x, y, width, height] as fractions of the
 # upright card without bleed. Tune with `tcgnecro art-sheet <game>`

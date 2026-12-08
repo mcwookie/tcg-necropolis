@@ -56,7 +56,7 @@ ArkhamDB API ──► data/cache/ahlcg/*.json ──► games/ahlcg load_catalo
 | `deckbuilder/store.py` | Deck JSON files: load/save/update/list/delete |
 | `deckbuilder/routes.py` | FastAPI routes under `/decks`: the read-only deck page (`/decks/{id}`) and the builder (`/decks/{id}/edit`) |
 | `art.py` (in `tcgnecro/`) | Card art crops beside card names: cut a per-type box out of the scan, cache it, `art-sheet` for tuning |
-| `deckbuilder/stats.py` | The deck page's Statistics: counts the main deck for each `[[charts]]` entry |
+| `deckbuilder/stats.py` | The deck page's Statistics (counts the main deck for each `[[charts]]` entry) and Draw odds (`[draws]`) |
 | `deckbuilder/viewer.py` | The card viewer, `/games/{game}/cards`: the card list and filters with no deck (below) |
 | `deckbuilder/simulate.py` | Deck simulation, game-agnostic part: settings form, report types, band chart ([SIMULATOR.md](SIMULATOR.md)) |
 | `deckbuilder/effects/` | Card effects engine, game-agnostic: expressions, entry compiling and checking, running effect lists, table loading (below) |
@@ -87,6 +87,8 @@ Only `build_card` is required. Every other hook has a default that gives a plain
 | `max_copies(card, deck)` | `attrs.deck_limit` or `default_copies` | Caps the + button |
 | `validate(deck, pool) -> [Problem]` | unknown cards, copy limits | Everything wrong with the deck |
 | `stats(deck, pool) -> [Stat]` | card count | Summary figures in the deck panel |
+| `draw_deck(deck, pool) -> [(card, copies, redrawn)]` | the main part, nothing redrawn | Cards shuffled into the draw deck, for Draw odds; `redrawn` marks cards set aside and replaced if they come up in the opening hand (Arkham weaknesses). Arkham leaves out permanents; Marvel Champions keeps only player cards |
+| `hand_size(deck, pool)` | `[draws] hand` | Opening hand size for Draw odds (Marvel Champions: the hero's hand size) |
 | `actions(deck, pool)` / `run_action(key, deck, pool)` | none | Extra buttons, e.g. "Draw random basic weakness" |
 | `group_of(card)` | `attrs[group_field]` | Deck list heading |
 | `row_color`, `subtitle`, `badges` | from TOML | Card row appearance |
@@ -218,6 +220,28 @@ limit = 12               # bars: show this many, and say how many more there are
 max = 6                  # curve: the last column holds this and above ("6+")
 help = "Shown under the chart"
 ```
+
+**Draw odds:** a `[draws]` table adds a Draw odds section under Statistics
+(`stats.draw_odds`, drawn by `_deck_odds.html`). For each value of the chosen
+charts it shows how many copies have that value (a card counts once, however many
+icons it has) and the chance of at least one of them in the opening hand and by a
+chosen turn. The figures are hypergeometric: the opening hand comes from the cards
+that stay in it, the cards `draw_deck` marks as redrawn are shuffled back afterwards,
+and later draws come from everything left. Mulligans and extra draws are not counted.
+The page's turn stepper recomputes the last column in the browser with the same
+formula (`stats.chance`).
+
+```toml
+[draws]
+hand = 5          # opening hand, unless the plugin's hand_size says otherwise
+per_turn = 1      # cards drawn each turn after the first; 0: the stepper counts cards drawn instead of turns
+default = 3       # the turn (or number of cards) shown at first
+charts = ["Card types", "Cost", "Skill icons", "Slots", "Traits"]   # chart titles; empty: every chart
+help = "Shown under the heading"
+```
+
+Arkham, Marvel Champions and MECCG have `[draws]`. Star Wars LCG (decks are objective
+sets, and the draw deck is their command cards) and City of Heroes don't yet.
 
 Curves leave out values that aren't whole numbers of 0 or more (no cost, ArkhamDB's
 X cost of -2) and say how many cards that was.

@@ -382,6 +382,17 @@ field = "traits"
 split = "."
 limit = 12
 
+# ---- Draw odds (deck page; deckbuilder/stats.py draw_odds) ------------------
+# Opening hand of 5 (weaknesses are redrawn, permanents start in play: see
+# draw_deck in deckbuilder.py), then 1 card each upkeep, so turn N's
+# investigation phase has seen 5 + (N - 1) cards.
+[draws]
+hand = 5
+per_turn = 1
+default = 3
+charts = ["Card types", "Cost", "Skill icons", "Slots", "Traits"]
+help = "Chance of at least one such card, before any mulligan, counting only the upkeep draw each round"
+
 # ---- Card art crops (beside card names; tcgnecro/art.py) --------------------
 # Where the illustration sits on each card type: [x, y, width, height] as
 # fractions of the upright card without bleed. Tune with

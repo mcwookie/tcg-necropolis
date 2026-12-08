@@ -243,3 +243,16 @@ def test_web_build_a_marvel_deck(client):
     assert store.load(deck_id).slots["01040"] == 3                     # deck_limit
     client.post(f"/decks/{deck_id}/meta", data={"print": "encounter"})
     assert "1x Eviction Notice" in client.get(f"/decks/{deck_id}/export.txt").text
+
+
+def test_draw_odds_use_the_player_deck_and_the_heros_hand_size():
+    from tcgnecro.deckbuilder import stats
+    raw = [r | {"hand_size": 6} if r["code"] == "01001a" else r for r in RAW]
+    cards, _ = build(printed_cards(with_back_types(raw)))
+    p = MC.build_pool([(c.id, c.title, c.attrs) for c in cards])
+    d = started(p)
+    d.slots["01040"] = 2
+    odds = stats.draw_odds(MC, d, MC.deck_pool(d, p))
+    assert odds.hand == 6 and odds.per_turn == 0
+    assert odds.cards == 5                                  # Black Cat, 2 Backflip, 2 Get Over Here; no obligation
+    assert stats.draw_odds(MC, d, MC.deck_pool(d, MC.build_pool(catalog_rows()))).hand == 5   # no hand size: default

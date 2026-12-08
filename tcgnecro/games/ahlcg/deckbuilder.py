@@ -694,6 +694,13 @@ class AhlcgPlugin(DeckbuilderPlugin):
         ]
         return stats
 
+    def draw_deck(self, deck: Deck, pool: Pool) -> list[tuple[DeckCard, int, bool]]:
+        """Permanents start in play, so they're never drawn; weaknesses drawn
+        in the opening hand are set aside and replaced, then shuffled back."""
+        pool = self.deck_pool(deck, pool)
+        return [(card, qty, card.get("kind") == "weakness") for cid, qty in deck.slots.items()
+                if qty > 0 and (card := pool.get(cid)) and not card.raw.get("permanent")]
+
     def actions(self, deck: Deck, pool: Pool) -> list[Action]:
         return [Action("random_weakness", "Draw random basic weakness")] if deck.identity else []
 

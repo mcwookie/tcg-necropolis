@@ -218,6 +218,18 @@ class MarvelChampionsPlugin(DeckbuilderPlugin):
             return int(card.get("quantity") or 1)
         return int(card.get("deck_limit") or DEFAULT_COPIES)
 
+    # ----- draw odds --------------------------------------------------------
+
+    def draw_deck(self, deck: Deck, pool: Pool) -> list[tuple[DeckCard, int, bool]]:
+        """The player deck: hero and aspect cards, not obligations or the nemesis set."""
+        return [(c, q, False) for c, q in self._deck_cards(deck, pool) if q > 0]
+
+    def hand_size(self, deck: Deck, pool: Pool) -> int:
+        """The hero's hand size (the side the identity card shows), else the default."""
+        identity = self._identity(deck, pool)
+        size = identity.raw.get("hand_size") if identity else None
+        return int(size) if isinstance(size, int) and size > 0 else super().hand_size(deck, pool)
+
     # ----- validation -------------------------------------------------------
 
     def _deck_cards(self, deck: Deck, pool: Pool) -> list[tuple[DeckCard, int]]:

@@ -224,6 +224,15 @@ field = "keywords"
 split = ","
 limit = 12
 
+# ---- Draw odds (deck page; deckbuilder/stats.py draw_odds) ------------------
+# Hand of 8 from the play deck (the main part); later draws vary with
+# movement, so the later column counts cards drawn after the opening hand.
+[draws]
+hand = 8
+default = 8
+charts = ["Card types", "Races", "Keywords"]
+help = "Chance of at least one such card in the play deck, counting cards drawn after the opening hand"
+
 # ---- Card art crops (beside card names; tcgnecro/art.py) --------------------
 # Where the illustration sits: [x, y, width, height] as fractions of the
 # upright card without bleed. Tune with `tcgnecro art-sheet <game>`

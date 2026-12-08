@@ -358,6 +358,7 @@ def deck_page(request: Request, deck_id: str):
     plugin, base = _game(deck.game)
     ctx = _deck_context(request, deck, plugin, base, editing=False) | _page_context(deck, plugin)
     ctx["charts"] = stats.deck_charts(plugin, deck, ctx["pool"])
+    ctx["odds"] = stats.draw_odds(plugin, deck, ctx["pool"])
     return templates.TemplateResponse(request, "deck.html", ctx)
 
 
