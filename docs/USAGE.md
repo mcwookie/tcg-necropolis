@@ -58,6 +58,14 @@ Put a game's logo in `tcgnecro/static/logos/<game id>.svg` (or `.png`, `.webp`, 
 for example `static/logos/ahlcg.png`. A game without one gets a text tile in its
 colors, set by `LOGO_TILE` in `tcgnecro/games/<id>/__init__.py`; its description is
 `DESCRIPTION` in the same file. A wide image around 2:1 fits the tiles best.
+If a game has more than one, the first of svg, png, webp, jpg wins.
+
+The logo is scaled to fit its box (110 px tall on the home page, 150 px on the game
+page), never cropped. For crisp results on high-DPI screens, trim it to the logo
+with a few pixels of margin and size it to fit 520×300. Use a transparent
+background (so not `.jpg`): the tile behind it is white in light mode and dark grey
+in dark mode, so the logo must read on both. White lettering needs a thin dark
+outline to show up in light mode. The bundled logos are webp, about 10–50 KB each.
 
 ## Proxies page
 
