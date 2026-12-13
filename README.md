@@ -34,6 +34,7 @@ Proxy Nexus `.pnx` collection files as-is.
 | Star Wars LCG (`swlcg`) | yes | yes (objective sets) | bundled JSON |
 | Middle-earth CCG (`meccg`) | yes | yes (play deck, location deck, sideboard, pool) | bundled JSON |
 | City of Heroes CCG (`city_of_heroes`) | yes | yes | bundled JSON |
+| The Lord of the Rings: The Card Game (`lotrlcg`) | yes | not yet | Hall of Beorn + RingsDB (+ DragnCards for ALeP), downloaded and cached |
 
 ## Quick start
 
@@ -153,6 +154,10 @@ The bundled card data builds on community work:
 - Middle-earth CCG rules fields and card text: the Council of Elrond's
   [MeCCG Cards Database](https://github.com/council-of-elrond-meccg/meccg-cards-database),
   used under its terms, which ask projects to credit it (here) and to notify the Council.
+- The Lord of the Rings LCG card data: [Hall of Beorn](https://hallofbeorn.com)'s card
+  exports, [RingsDB](https://ringsdb.com)'s public API, and the ALeP card sheets of the
+  [DragnCards LOTR plugin](https://github.com/seastan/dragncards-lotrlcg-plugin), all
+  downloaded on your server, not bundled.
 - City of Heroes CCG card text and stats: the
   [Unofficial Homecoming Wiki](https://homecoming.wiki)'s card pages.
 

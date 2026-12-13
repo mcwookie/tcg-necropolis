@@ -15,8 +15,9 @@ the owner knows Python well.
 
 Games (`GAME_MODULES` in `tcgnecro/games/__init__.py`): `ahlcg` (Arkham Horror,
 ArkhamDB data), `marvel_champions` (MarvelCDB data), `swlcg` (Star Wars LCG),
-`meccg` (Middle-earth CCG), `city_of_heroes`. The last three use bundled JSON in
-their game folder. Every game has proxies and a deck builder.
+`meccg` (Middle-earth CCG), `city_of_heroes`, `lotrlcg` (LOTR LCG, Hall of Beorn +
+RingsDB + DragnCards data). swlcg, meccg and city_of_heroes use bundled JSON in their
+game folder. Every game has proxies; all but lotrlcg have a deck builder.
 
 ## Commands
 
