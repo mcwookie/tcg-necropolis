@@ -341,11 +341,14 @@ def load_source(refresh: bool = False) -> tuple[list[dict], list[dict]]:
     seen: set[tuple[str, str]] = set()
     provided: set[tuple[str, int]] = set()   # (pack, position) with a card already
 
+    by_key: dict[tuple[str, str], dict] = {}
+
     def add(record: dict) -> None:
         key = (record["code"], record["pack_code"])
         if key in seen:
             return
         seen.add(key)
+        by_key[key] = record
         if record.get("position") is not None:
             provided.add((record["pack_code"], record["position"]))
         cards.append(record)
@@ -410,6 +413,17 @@ def load_source(refresh: bool = False) -> tuple[list[dict], list[dict]]:
                 record["reprint_of"] = original
             original = original or record["code"]
             add_pack(printing["pack_name"], official=not printing["pack_name"].startswith("ALeP - "))
+            same = by_key.get((record["code"], record["pack_code"]))
+            if same is not None and same.get("ringsdb_code") != c["code"]:
+                # Another RingsDB card with this name in this pack. The same
+                # card listed twice keeps one id, and its code stands for it
+                # too; a different card (the two "(MotK) Anborn" heroes, or
+                # ALeP's and FFG's Messenger of the King packs, which share a
+                # pack id) gets its pack position added to its id.
+                if (same.get("type"), same.get("stats")) == (record["type"], record["stats"]):
+                    same.setdefault("ringsdb_extra_codes", []).append(c["code"])
+                    continue
+                record["code"] = normalize(f"{c['name']}-{pid}-{printing.get('position')}")
             add(record)
 
     # Give every printing RingsDB has its RingsDB code, found by pack and
@@ -554,7 +568,7 @@ CUSTOM_REQUIRED = ("code", "name", "pack_code", "type")
 CUSTOM_PACK_REQUIRED = ("code", "name")
 
 # Fields that only feed identity, not the deck builder.
-_INTERNAL = {"front_text"}
+_INTERNAL = {"front_text", "ringsdb_extra_codes"}
 
 
 def load_catalog(refresh: bool = False) -> Catalog:
@@ -578,8 +592,9 @@ def build_catalog(packs: list[dict], cards: list[dict]) -> Catalog:
     ringsdb_codes: dict[str, list[str]] = {}
     for c in cards:
         codes = ringsdb_codes.setdefault(card_ids[c["code"]], [])
-        if c.get("ringsdb_code") and c["ringsdb_code"] not in codes:
-            codes.append(c["ringsdb_code"])
+        for code in [c.get("ringsdb_code"), *(c.get("ringsdb_extra_codes") or [])]:
+            if code and code not in codes:
+                codes.append(code)
     added = set()
     for c in cards:
         cid = card_ids[c["code"]]

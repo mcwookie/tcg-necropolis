@@ -129,6 +129,23 @@ def test_messenger_of_the_king_heroes_sharing_a_position_all_load(catalog):
     assert {"(MotK) Guard of the Citadel", "(MotK) Gandalf"} <= titles
 
 
+def test_ringsdb_cards_sharing_a_name_in_a_pack(monkeypatch, tmp_path):
+    """The same card listed twice keeps one id with both codes; a different
+    card of that name gets its position added to its id."""
+    monkeypatch.setenv("TCGNECRO_DATA", str(tmp_path))
+    motk = "Messenger of the King Allies"
+    ringsdb = [rdb("9902004", "(MotK) Anborn", 4, pack=motk, type_code="hero"),
+               rdb("9906114", "(MotK) Anborn", 114, pack=motk, type_code="hero"),
+               rdb("9902005", "(MotK) Faramir", 5, pack=motk, type_code="hero"),
+               rdb("9921005", "(MotK) Faramir", 7, pack=motk, type_code="hero")]
+    ringsdb[1]["threat"] = 8     # a different Anborn
+    monkeypatch.setattr(lotr, "download", lambda refresh=False: raw(ringsdb=ringsdb, packs=RINGSDB_PACKS))
+    cards = {c.id: c.attrs for c in lotr.load_catalog().cards}
+    assert cards["_motk__anborn_messenger_of_the_king_allies"]["ringsdb_codes"] == ["9902004"]
+    assert cards["_motk__anborn_messenger_of_the_king_allies_114"]["ringsdb_codes"] == ["9906114"]
+    assert cards["_motk__faramir_messenger_of_the_king_allies"]["ringsdb_codes"] == ["9902005", "9921005"]
+
+
 # ----- pool --------------------------------------------------------------------------
 
 def test_pool_has_player_cards_and_maps_ringsdb_codes(pool):
