@@ -284,7 +284,7 @@ def deck_index(request: Request, error: str | None = None, game: str | None = No
             row = (deck, None, None)
         else:
             plugin, pool = _game(deck.game)
-            identity = pool.get(deck.identity) if deck.identity else None
+            identity = plugin.built_around(deck, pool)
             errors = sum(1 for p in plugin.validate(deck, pool) if p.severity == "error")
             row = (deck, identity, errors)
         (mine if deck.editable_by(user) else shared).append(row)

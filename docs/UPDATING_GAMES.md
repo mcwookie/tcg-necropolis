@@ -250,6 +250,15 @@ one card, whose id is its earliest printing's slug. Titles shared by several car
 slug's ending (`Aragorn (Core)`, `Aragorn (TLR)`), or for cards with no slug the pack name
 (`Aragorn (ALeP - Blood in the Isen)`).
 
+**RingsDB codes:** RingsDB decks name cards by RingsDB code, one per printing. Each card
+keeps every printing's code in `attrs["ringsdb_codes"]` for deck import. Hall of Beorn's
+`RingsDbCardId` is used when RingsDB has that code under the same name (a few printings,
+like the Dream-chaser hero pack's, carry another card's code and are dropped); otherwise
+the code is found in RingsDB's data by pack, position and name. That covers ALeP cards
+too, which RingsDB hosts. Messenger of the King heroes share their original's position in
+RingsDB's pack, so positions only skip RingsDB cards that Hall of Beorn or DragnCards
+already have.
+
 **Release dates:** RingsDB dates some reprint products by their original contents. FFG's
 own release dates in `games/lotrlcg/ffg_release_dates.json` win; add a line there for a
 new official product.

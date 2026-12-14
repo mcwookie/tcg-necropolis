@@ -33,7 +33,12 @@ cards: code (printing id, used in image names), name, pack_code, position,
        sphere, is_unique, traits, keywords, text, shadow, flavor, subtitle,
        encounter_set, stats ({"ThreatCost": "12", ...} as printed),
        back ({"subtitle", "stats", "text"} or null), ringsdb_code, source
-       ("hallofbeorn", "alep", "ringsdb"), slug (Hall of Beorn's, or "")
+       ("hallofbeorn", "alep", "ringsdb"), slug (Hall of Beorn's, or ""),
+       deck_limit (RingsDB's, when it has the card; optional)
+
+A card's attrs are its first printing's record plus pack_name and
+ringsdb_codes: every printing's RingsDB code, which RingsDB deck import maps
+(deckbuilder.py).
 """
 
 import csv
@@ -368,9 +373,20 @@ def load_source(refresh: bool = False) -> tuple[list[dict], list[dict]]:
         add_pack(r["packName"], official=False)
         add(record)
 
+    # Hall of Beorn gives some printings another card's RingsDB code (the
+    # Dream-chaser hero pack's "12002" is RingsDB's Rúmil); drop those.
+    ringsdb_names = {c["code"]: _ringsdb_name(c["name"]) for c in raw["ringsdb_cards.json"] if c.get("code")}
+    for card in cards:
+        code = card.get("ringsdb_code")
+        if code in ringsdb_names and ringsdb_names[code] != _ringsdb_name(card["name"]):
+            card["ringsdb_code"] = ""
+
     # RingsDB: only player cards Hall of Beorn doesn't have (matched by pack
     # position). RingsDB lists a card once, with its reprints under `packs`;
     # a reprint becomes a printing of the card it reprints (`reprint_of`).
+    # Several RingsDB cards can share a position (Messenger of the King
+    # heroes keep their original's), so only earlier sources' positions count.
+    earlier = set(provided)
     by_ringsdb = {c["ringsdb_code"]: c["code"] for c in cards if c.get("ringsdb_code")}
     at_position = {(c["pack_code"], c["position"]): c for c in cards if c.get("position") is not None}
     for c in raw["ringsdb_cards.json"]:
@@ -379,7 +395,7 @@ def load_source(refresh: bool = False) -> tuple[list[dict], list[dict]]:
         original = by_ringsdb.get(c["code"])
         for printing in printings:
             pid = pack_id(printing["pack_name"])
-            if printing.get("position") is not None and (pid, printing["position"]) in provided:
+            if printing.get("position") is not None and (pid, printing["position"]) in earlier:
                 # Already here from Hall of Beorn's ALeP export or DragnCards: if
                 # RingsDB says it reprints another card, it's a printing of that one.
                 there = at_position.get((pid, printing["position"]))
@@ -396,7 +412,34 @@ def load_source(refresh: bool = False) -> tuple[list[dict], list[dict]]:
             add_pack(printing["pack_name"], official=not printing["pack_name"].startswith("ALeP - "))
             add(record)
 
+    # Give every printing RingsDB has its RingsDB code, found by pack and
+    # position (and name), for RingsDB deck import: Hall of Beorn lacks codes
+    # for community cards and has none, or wrong ones, for some printings.
+    by_position: dict[tuple[str, int], list[dict]] = {}
+    for card in cards:
+        if card.get("position") is not None:
+            by_position.setdefault((card["pack_code"], card["position"]), []).append(card)
+    for c in raw["ringsdb_cards.json"]:
+        printings = c.get("packs") or [{"pack_name": c["pack_name"], "position": c.get("position")}]
+        for printing in printings:
+            for card in by_position.get((pack_id(printing["pack_name"]), printing.get("position")), []):
+                if not card.get("ringsdb_code") and _ringsdb_name(card["name"]) == _ringsdb_name(c["name"]):
+                    card["ringsdb_code"] = c["code"]
+
+    # RingsDB's deck limit ("Limit 1 per deck." cards), for the deck builder.
+    limits = {c["code"]: c["deck_limit"] for c in raw["ringsdb_cards.json"]
+              if c.get("code") and isinstance(c.get("deck_limit"), int)}
+    for card in cards:
+        if card.get("ringsdb_code") in limits:
+            card["deck_limit"] = limits[card["ringsdb_code"]]
+
     return list(packs.values()), cards
+
+
+def _ringsdb_name(name: str) -> str:
+    """A name to compare across sources: RingsDB names Messenger of the King
+    heroes "(MotK) Rosie Cotton"."""
+    return normalize((name or "").replace("(MotK) ", ""))
 
 
 # ----- identity and titles ----------------------------------------------------------
@@ -521,7 +564,8 @@ def load_catalog(refresh: bool = False) -> Catalog:
 def build_catalog(packs: list[dict], cards: list[dict]) -> Catalog:
     dates = {p["code"]: p.get("available") or "" for p in packs}
     card_ids = printing_card_ids(cards, dates)
-    titles = card_titles(cards, card_ids, {p["code"]: p["name"] for p in packs})
+    pack_names = {p["code"]: p["name"] for p in packs}
+    titles = card_titles(cards, card_ids, pack_names)
 
     catalog = Catalog(GAME_ID, NAME)
     catalog.packs = [
@@ -529,12 +573,21 @@ def build_catalog(packs: list[dict], cards: list[dict]) -> Catalog:
              group=p.get("group") or "Official", group_order=GROUP_ORDER.get(p.get("group"), 9))
         for p in packs
     ]
+    # Every printing's RingsDB code, so RingsDB decks (which name a printing:
+    # the Core Set or the Revised Core Set Aragorn) find the card.
+    ringsdb_codes: dict[str, list[str]] = {}
+    for c in cards:
+        codes = ringsdb_codes.setdefault(card_ids[c["code"]], [])
+        if c.get("ringsdb_code") and c["ringsdb_code"] not in codes:
+            codes.append(c["ringsdb_code"])
     added = set()
     for c in cards:
         cid = card_ids[c["code"]]
         if cid not in added:
             added.add(cid)
-            catalog.cards.append(Card(cid, titles[cid], back_group_for(c.get("type") or ""),
-                                      {k: v for k, v in c.items() if k not in _INTERNAL}))
+            attrs = {k: v for k, v in c.items() if k not in _INTERNAL}
+            attrs["ringsdb_codes"] = ringsdb_codes[cid]
+            attrs["pack_name"] = pack_names.get(c["pack_code"], c["pack_code"])
+            catalog.cards.append(Card(cid, titles[cid], back_group_for(c.get("type") or ""), attrs))
         catalog.versions.append(CardVersion(cid, c["pack_code"], c.get("position"), api_id=c["code"]))
     return catalog

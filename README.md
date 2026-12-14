@@ -34,7 +34,7 @@ Proxy Nexus `.pnx` collection files as-is.
 | Star Wars LCG (`swlcg`) | yes | yes (objective sets) | bundled JSON |
 | Middle-earth CCG (`meccg`) | yes | yes (play deck, location deck, sideboard, pool) | bundled JSON |
 | City of Heroes CCG (`city_of_heroes`) | yes | yes | bundled JSON |
-| The Lord of the Rings: The Card Game (`lotrlcg`) | yes | not yet | Hall of Beorn + RingsDB (+ DragnCards for ALeP), downloaded and cached |
+| The Lord of the Rings: The Card Game (`lotrlcg`) | yes | yes (RingsDB import) | Hall of Beorn + RingsDB (+ DragnCards for ALeP), downloaded and cached |
 
 ## Quick start
 

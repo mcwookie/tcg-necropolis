@@ -219,9 +219,11 @@ Each of your decks has two buttons at the end of its row:
   | Star Wars LCG | affiliation | nothing |
   | City of Heroes | hero | its two starting powers |
   | Middle-earth CCG | nothing to pick | choose **Playing as** and **Game length** in the deck |
-- **Import:** paste an ArkhamDB URL (Arkham) or a MarvelCDB URL (Marvel Champions).
-  Published decklists (`/decklist/view/…`) and shared decks (`/deck/view/…`) both work.
-  Private decks can't be read through either site's API.
+  | Lord of the Rings LCG | a first hero | nothing; add up to two more heroes like any card |
+- **Import:** paste an ArkhamDB URL (Arkham), a MarvelCDB URL (Marvel Champions) or a
+  RingsDB URL (Lord of the Rings). Published decklists (`/decklist/view/…`) and shared
+  decks (`/deck/view/…`) both work. Private decks can't be read. A RingsDB deck can be read
+  only when its owner has turned on "Share my decks" in their RingsDB account.
 
 ### The deck page
 
@@ -347,11 +349,11 @@ game.
 [SIMULATOR.md](SIMULATOR.md) explains the model, and how to add effects for cards it
 doesn't know yet.
 
-### Keeping decks in sync with ArkhamDB and MarvelCDB
+### Keeping decks in sync with ArkhamDB, MarvelCDB and RingsDB
 
-Decks imported from ArkhamDB or MarvelCDB stay **linked**: when the deck changes there,
-the change comes here. (Below, "ArkhamDB" stands for either; MarvelCDB decks have no
-experience or upgrades.)
+Decks imported from ArkhamDB, MarvelCDB or RingsDB stay **linked**: when the deck changes
+there, the change comes here. (Below, "ArkhamDB" stands for any of them; MarvelCDB and
+RingsDB decks have no experience or upgrades.)
 
 - **What syncs:** the cards, side deck, investigator choices and campaign experience
   (shown as **XP to spend**: earned for the current upgrade, plus adjustments, minus

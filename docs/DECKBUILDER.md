@@ -91,6 +91,7 @@ Only `build_card` is required. Every other hook has a default that gives a plain
 | `hand_size(deck, pool)` | `[draws] hand` | Opening hand size for Draw odds (Marvel Champions: the hero's hand size) |
 | `actions(deck, pool)` / `run_action(key, deck, pool)` | none | Extra buttons, e.g. "Draw random basic weakness" |
 | `group_of(card)` | `attrs[group_field]` | Deck list heading |
+| `built_around(deck, pool)` | the identity's name | What deck lists show in "Built around" (LOTR: the heroes) |
 | `row_color`, `subtitle`, `badges` | from TOML | Card row appearance |
 | `render_text(text)` | `markup.render` with TOML icons | Card text HTML |
 | `detail_fields(card)` | `[]` | (label, value) rows in the card dialog |
@@ -240,7 +241,7 @@ charts = ["Card types", "Cost", "Skill icons", "Slots", "Traits"]   # chart titl
 help = "Shown under the heading"
 ```
 
-Arkham, Marvel Champions and MECCG have `[draws]`. Star Wars LCG (decks are objective
+Arkham, Marvel Champions, MECCG and LOTR have `[draws]`. Star Wars LCG (decks are objective
 sets, and the draw deck is their command cards) and City of Heroes don't yet.
 
 Curves leave out values that aren't whole numbers of 0 or more (no cost, ArkhamDB's
@@ -608,6 +609,48 @@ length** are choices, and the deck has four parts (deck sections): the **play de
 Not checked: the 10 extra sideboard cards against Fallen-wizard opponents, the
 Fallen-wizard two-copies split for hazards played as resources, and the starting-company
 draft (a game-time choice).
+
+## The Lord of the Rings LCG rules (`games/lotrlcg/deckbuilder.py`)
+
+From the Rules Reference (deck construction) and RingsDB's own deck validation
+(`app.deck.js` in its source, github.com/Alsciende/ringsdb), so a deck that's legal there
+is legal here.
+
+- **No identity card.** A deck has 1 to 3 **heroes**, kept in the deck's slots as RingsDB
+  keeps them and grouped first. The hero picked under **New deck** becomes the first one
+  (`start_deck` moves it into the slots); the rest are added like any card. Deck lists show
+  the heroes under "Built around" (`built_around`).
+- **Heroes:** one copy each, no two with the same name. Baggins and Fellowship heroes (the
+  Saga's Bilbo and Frodo) and RingsDB's "(MotK)" heroes (an ally Messenger of the King
+  made a hero) don't count toward the three, as on RingsDB.
+- **Draw deck:** at least 50 cards. Uncosted contracts, treasures and player objectives
+  don't count, as on RingsDB. At most 3 copies by **title**, across different cards that
+  share one (the two Gandalf allies), or the card's deck limit: RingsDB's `deck_limit`, else
+  1 for "Limit 1 per deck." in its text. Heroes don't count toward their title's copies (the
+  Rules Reference counts the deck, not heroes; RingsDB counts both).
+- **Spheres aren't a rule:** any card may go in, and you need a matching resource to play
+  it. **Only my heroes' spheres** is a filter, off by default.
+- **Contracts that change deckbuilding** (`CONTRACTS`): Bond of Friendship (4 heroes of
+  different spheres, exactly 50 cards, 10 of each sphere, 2 copies by title), Council of the
+  Wise (1 copy by title), Messenger of the King (2 heroes), The Grey Wanderer (1 hero), At
+  the End of All Things (2 heroes), Forth, The Three Hunters! (no allies), The Gifts of
+  Galadriel (half allies, half attachments) and Into the West (equal numbers of costs 1 to
+  5). RingsDB checks none of these.
+- **Stats:** heroes, starting threat (Mirlonde and Folco Boffin's reductions counted, as on
+  RingsDB), draw deck size, average cost. **Draw odds:** 6-card hand, one card a round;
+  heroes and set-aside contracts aren't drawn.
+- **Import and sync** use RingsDB. Published decklists come from its public API
+  (`/api/public/decklist/N`: `heroes`, `slots`, `sideslots`, `version`). RingsDB has no
+  public API for decks, so a shared deck (`/deck/view/N`) is read from its page, which
+  passes the same JSON to `app.deck.init(...)`; that works only when the owner shares their
+  decks. Cards are found by RingsDB code through `pool.aliases`, built from each card's
+  `attrs["ringsdb_codes"]` (one per printing, see UPDATING_GAMES.md). Unknown codes stay
+  in the deck and are reported.
+
+**Checked against real data:** see the PR that added this; decklists published on RingsDB
+import with every card found and validate legal.
+
+Not yet: card art crops (`[art]`) and campaign-mode cards (boons, burdens).
 
 ## Card effects engine (`deckbuilder/effects/`)
 
