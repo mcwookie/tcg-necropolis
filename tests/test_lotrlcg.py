@@ -200,3 +200,27 @@ def test_custom_cards_load_in_the_record_format(source, tmp_path):
     catalog = load_catalog("lotrlcg")
     assert catalog.custom_cards == 1
     assert by_title(catalog)["Fan Hero"].back_group == "player"
+
+
+def test_a_failed_download_is_reported_as_a_download_error(monkeypatch, tmp_path):
+    """The Docker start-up loads every catalog before serving: a Hall of Beorn
+    outage or error page must skip LOTR, not stop the container starting."""
+    import urllib.error
+    monkeypatch.setenv("TCGNECRO_DATA", str(tmp_path))
+
+    def broken(url):
+        raise ValueError("Expecting value: line 1 column 1 (char 0)")   # an HTML error page
+    monkeypatch.setattr(lotr, "fetch_json", broken)
+    with pytest.raises(urllib.error.URLError):
+        lotr.download(refresh=True)
+
+
+def test_a_failed_refresh_keeps_the_cached_copy(monkeypatch, tmp_path):
+    monkeypatch.setenv("TCGNECRO_DATA", str(tmp_path))
+    cache = lotr.cache_dir()
+    cache.mkdir(parents=True)
+    for name in lotr.SOURCES:
+        (cache / name).write_text("[]")
+    monkeypatch.setattr(lotr, "fetch_json", lambda url: (_ for _ in ()).throw(TimeoutError("slow")))
+    data = lotr.download(refresh=True)
+    assert data["hob_player.json"] == []

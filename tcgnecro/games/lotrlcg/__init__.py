@@ -42,6 +42,7 @@ import json
 import logging
 import re
 import unicodedata
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -66,6 +67,10 @@ HOB = "https://hallofbeorn.com/Export"
 RINGSDB = "https://ringsdb.com/api/public"
 DRAGNCARDS_TSVS = "https://api.github.com/repos/seastan/dragncards-lotrlcg-plugin/contents/tsvs?ref=alep"
 USER_AGENT = "tcgnecro (+https://github.com/mcwookie/tcg-necropolis)"
+# Seconds to wait on one download. The Docker container loads catalogs before
+# it starts serving, so a stalled source mustn't hold the site down for long;
+# a failed download keeps the cached copy (or, the first time, skips the game).
+TIMEOUT = 90
 
 # Hall of Beorn card types by generic back. Quest-like cards have their own backs.
 PLAYER_TYPES = {"Hero", "Ally", "Attachment", "Event", "Treasure", "Contract",
@@ -86,7 +91,7 @@ def cache_dir() -> Path:
 
 def fetch_json(url: str):
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(request, timeout=300) as response:
+    with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
         return json.load(response)
 
 
@@ -113,7 +118,7 @@ def fetch_dragncards_alep() -> list[dict]:
         if not entry["name"].endswith(".tsv") or entry["name"] == "cardDb.tsv":
             continue
         request = urllib.request.Request(entry["download_url"], headers={"User-Agent": USER_AGENT})
-        with urllib.request.urlopen(request, timeout=120) as response:
+        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
             text = response.read().decode("utf-8")
         for row in csv.DictReader(io.StringIO(text), delimiter="\t"):
             if row.get("packName"):
@@ -127,7 +132,15 @@ def download(refresh: bool = False) -> dict[str, object]:
     names = [*SOURCES, "dragncards_alep.json"]
     if refresh or not all((cache / name).exists() for name in names):
         cache.mkdir(parents=True, exist_ok=True)
-        fetched = {name: fetch_json(url) for name, url in SOURCES.items()}
+        try:
+            fetched = {name: fetch_json(url) for name, url in SOURCES.items()}
+        except Exception as e:   # unreachable, timed out, or not JSON (an error page)
+            if all((cache / name).exists() for name in SOURCES):
+                log.warning("Couldn't download LOTR card data (%s); using the cached copy", e)
+                return {name: json.loads((cache / name).read_text())
+                        for name in [*SOURCES, "dragncards_alep.json"] if (cache / name).exists()}
+            # The catalog command reports this and carries on with the other games.
+            raise urllib.error.URLError(f"LOTR card data: {e}") from e
         try:
             fetched["dragncards_alep.json"] = fetch_dragncards_alep()
         except Exception as e:  # GitHub rate limits, network
