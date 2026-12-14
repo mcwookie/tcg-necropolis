@@ -23,6 +23,8 @@ services:
       TCGNECRO_SOURCE_URL: ${TCGNECRO_SOURCE_URL:-https://github.com/mcwookie/tcg-necropolis}
       # How often to sync decks linked to ArkhamDB; 0 turns it off.
       TCGNECRO_SYNC_MINUTES: ${TCGNECRO_SYNC_MINUTES:-60}
+      # 0 skips reloading card catalogs and reindexing on start (docs/DOCKER.md).
+      TCGNECRO_REBUILD_INDEX: ${TCGNECRO_REBUILD_INDEX:-1}
       # Trust X-Forwarded-* headers from the Caddy or tunnel container.
       FORWARDED_ALLOW_IPS: "*"
       # Sign-in through Cloudflare Access (docs/ACCOUNTS.md): your Zero Trust
