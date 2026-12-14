@@ -67,10 +67,11 @@ HOB = "https://hallofbeorn.com/Export"
 RINGSDB = "https://ringsdb.com/api/public"
 DRAGNCARDS_TSVS = "https://api.github.com/repos/seastan/dragncards-lotrlcg-plugin/contents/tsvs?ref=alep"
 USER_AGENT = "tcgnecro (+https://github.com/mcwookie/tcg-necropolis)"
-# Seconds to wait on one download. The Docker container loads catalogs before
-# it starts serving, so a stalled source mustn't hold the site down for long;
-# a failed download keeps the cached copy (or, the first time, skips the game).
-TIMEOUT = 90
+# Seconds to wait on one download. Hall of Beorn builds its exports on request
+# and can take over a minute for each one, so this is generous. Only the first
+# load and `--refresh` download anything; later container starts use the cache.
+# A failed download keeps the cached copy (or, the first time, skips the game).
+TIMEOUT = 300
 
 # Hall of Beorn card types by generic back. Quest-like cards have their own backs.
 PLAYER_TYPES = {"Hero", "Ally", "Attachment", "Event", "Treasure", "Contract",
