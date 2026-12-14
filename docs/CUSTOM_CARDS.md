@@ -229,6 +229,20 @@ Fields are listed in `games/city_of_heroes/__init__.py`.
 ]
 ```
 
+## The Lord of the Rings LCG (`lotrlcg`)
+
+Required on a card: `code` (the id images are named by), `name`, `pack_code`, `type`
+(Hall of Beorn's card type: Hero, Ally, Attachment, Event, Enemy, Location, Treachery,
+Objective, Objective_Ally, Quest, ...). Required on a pack: `code`, `name`. The other
+fields (`sphere`, `traits`, `text`, `stats`...) are listed in `games/lotrlcg/__init__.py`.
+
+```json
+[
+  {"code": "fan_ranger_core_set", "name": "Fan Ranger", "pack_code": "core_set", "type": "Ally",
+   "sphere": "Lore", "traits": "Dúnedain. Ranger.", "stats": {"ResourceCost": "3", "Willpower": "1"}}
+]
+```
+
 ## Other games, and games added later
 
 A game module that loads its data in two steps (`load_source` then `build_catalog`; see
