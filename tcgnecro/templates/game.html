@@ -34,7 +34,7 @@
         {% for deck, identity in decks %}
         <li><span class="what"><a href="/decks/{{ deck.id }}">{{ deck.name }}</a>
           {%- if deck.sync %} <span class="tag" title="Kept in sync with {{ deck.sync.provider_name }}">{{ deck.sync.provider_name }}</span>{% endif %}
-          {%- if identity and identity.name != deck.name %} <span class="muted small">{{ identity.name }}</span>{% endif %}</span>
+          {%- if identity and identity != deck.name %} <span class="muted small">{{ identity }}</span>{% endif %}</span>
           <span class="muted small">{{ when(deck.updated, "date") }}</span></li>
         {% endfor %}
       </ul>

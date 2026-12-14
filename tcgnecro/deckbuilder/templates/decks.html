@@ -14,7 +14,7 @@
       <tr{% if deck.archived %} class="archived"{% endif %}>
         <td><a href="/decks/{{ deck.id }}">{{ deck.name }}</a>{% if deck.archived %} <span class="muted small" title="Archived {{ ago(deck.archived) }}">· archived</span>{% endif %}{% if deck.visibility == "shared" %} <span class="muted small" title="Others on this server can see it">· shared</span>{% endif %}{% if deck.sync %} <span class="muted small" title="Kept in sync with {{ deck.sync.provider_name }}{% if deck.sync.status != 'ok' %}: {{ deck.sync.message }}{% endif %}">· synced{% if deck.sync.status != 'ok' %} ⚠{% endif %}</span>{% endif %}</td>
         <td class="muted small">{{ game_names.get(deck.game, deck.game) }}</td>
-        <td>{{ identity.name if identity else "—" }}</td>
+        <td>{{ identity or "—" }}</td>
         <td>{{ deck.total() }}</td>
         <td class="small">
           {% if errors is none %}<span class="muted">game not loaded</span>
@@ -61,7 +61,7 @@
       <tr>
         <td><a href="/decks/{{ deck.id }}">{{ deck.name }}</a></td>
         <td>{{ owner_names.get(deck.owner, "?") }}</td>
-        <td>{{ identity.name if identity else "—" }}</td>
+        <td>{{ identity or "—" }}</td>
         <td>{{ deck.total() }}</td>
         <td class="small">{% if errors %}<span style="color:var(--bad)">{{ errors }} problem{{ "s" if errors != 1 }}</span>{% elif errors == 0 %}<span style="color:var(--good)">legal</span>{% endif %}</td>
         <td class="muted small">{{ when(deck.updated) }}</td>
@@ -93,7 +93,7 @@
         <div id="ident-list" class="ident-list"
              hx-get="/decks/identities?game={{ games[0][0] }}" hx-trigger="load"></div>
         <label class="f">Deck name</label>
-        <input type="text" name="name" placeholder="Defaults to the investigator's name">
+        <input type="text" name="name" placeholder="Defaults to the {{ 'investigator' if games[0][0] == 'ahlcg' else 'hero' }}'s name">
         <p><button>Create deck</button></p>
       </form>
     </section>
@@ -104,8 +104,8 @@
         <label class="f">Game</label>
         <select name="game">{% for gid, gname in games %}<option value="{{ gid }}">{{ gname }}</option>{% endfor %}</select>
         <label class="f">Deck URL</label>
-        <input type="text" name="source" required placeholder="https://arkhamdb.com/decklist/view/12345/...">
-        <p class="small muted">ArkhamDB published decklists and shared decks. Private decks can't be read; make them public or shared first.</p>
+        <input type="text" name="source" required placeholder="https://…/decklist/view/12345/...">
+        <p class="small muted">Published decklists and shared decks from ArkhamDB, MarvelCDB or RingsDB. Private decks can't be read; make them public or shared first.</p>
         <p><button>Import</button></p>
       </form>
     </section>

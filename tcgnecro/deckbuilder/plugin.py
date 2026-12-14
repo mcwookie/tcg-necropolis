@@ -158,6 +158,11 @@ class DeckbuilderPlugin:
             value = value[0] if value else None
         return self.config.colors.get(value) if value else None
 
+    def built_around(self, deck: Deck, pool: Pool) -> str:
+        """What deck lists show the deck is built around. Default: the identity's name."""
+        card = pool.get(deck.identity) if deck.identity else None
+        return card.name if card else ""
+
     def subtitle(self, card: DeckCard) -> str:
         field = self.config.subtitle_field
         return str(card.get(field) or "") if field else ""

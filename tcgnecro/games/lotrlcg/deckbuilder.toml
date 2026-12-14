@@ -1,0 +1,233 @@
+# The Lord of the Rings LCG deck builder config.
+#
+# Data only; rules live in deckbuilder.py. A deck has no identity card: its 1-3
+# heroes are in the deck like any card (as on RingsDB), grouped first. The hero
+# picked under New deck is just the first one.
+# Field reference: docs/DECKBUILDER.md ("Config reference").
+
+identity_label = "Hero"
+default_copies = 3
+color_field = "sphere"
+subtitle_field = "traits"
+group_field = "kind"
+
+[colors]
+leadership = "#8a3f9e"
+lore = "#3f8a3a"
+spirit = "#2f86c4"
+tactics = "#c4302b"
+neutral = "#8a8a84"
+baggins = "#c9a227"
+fellowship = "#d9822b"
+mastery = "#5a6b7a"
+
+[[badges]]
+field = "badge"
+title = "Cost (threat for heroes)"
+
+# ---- Deck list groups, in order ------------------------------------------------
+
+[[groups]]
+value = "hero"
+label = "Heroes"
+
+[[groups]]
+value = "ally"
+label = "Allies"
+
+[[groups]]
+value = "attachment"
+label = "Attachments"
+
+[[groups]]
+value = "event"
+label = "Events"
+
+[[groups]]
+value = "side_quest"
+label = "Side quests"
+
+[[groups]]
+value = "contract"
+label = "Contracts"
+
+[[groups]]
+value = "objective"
+label = "Player objectives"
+
+[[groups]]
+value = "treasure"
+label = "Treasures"
+
+# ---- Filters, top to bottom as shown ---------------------------------------
+
+[[filters]]
+key = "spheres"
+label = "Only my heroes' spheres"
+type = "toggle"
+# Spheres don't limit deckbuilding (any card may go in), so this is off by default.
+default = false
+
+[[filters]]
+key = "owned"
+label = "Only cards I own"
+type = "toggle"
+default = false
+
+[[filters]]
+key = "q"
+label = "Search"
+type = "text"
+fields = ["name", "traits", "keywords", "text"]
+help = "Matches name, traits, keywords and card text"
+
+[[filters]]
+key = "sphere"
+label = "Sphere"
+type = "multiselect"
+field = "sphere"
+default = []
+options = [
+  { value = "leadership", label = "Leadership", color = "#8a3f9e" },
+  { value = "lore",       label = "Lore",       color = "#3f8a3a" },
+  { value = "spirit",     label = "Spirit",     color = "#2f86c4" },
+  { value = "tactics",    label = "Tactics",    color = "#c4302b" },
+  { value = "neutral",    label = "Neutral",    color = "#8a8a84" },
+  { value = "baggins",    label = "Baggins",    color = "#c9a227" },
+  { value = "fellowship", label = "Fellowship", color = "#d9822b" },
+  { value = "mastery",    label = "Mastery",    color = "#5a6b7a" },
+]
+
+[[filters]]
+key = "kind"
+label = "Type"
+type = "multiselect"
+field = "kind"
+default = []
+options = [
+  { value = "hero",       label = "Hero" },
+  { value = "ally",       label = "Ally" },
+  { value = "attachment", label = "Attachment" },
+  { value = "event",      label = "Event" },
+  { value = "side_quest", label = "Side quest" },
+  { value = "contract",   label = "Contract" },
+  { value = "objective",  label = "Player objective" },
+  { value = "treasure",   label = "Treasure" },
+]
+
+[[filters]]
+key = "cost"
+label = "Cost"
+type = "range"
+field = "cost"
+min = 0
+max = 6
+# Heroes and X-cost cards have no cost; keep them unless the range is narrowed.
+none_passes = true
+
+# ---- Sort orders; the first is the default ---------------------------------
+
+[[sorts]]
+key = "name"
+label = "Name"
+fields = ["name"]
+
+[[sorts]]
+key = "sphere"
+label = "Sphere, name"
+fields = ["sphere", "name"]
+
+[[sorts]]
+key = "cost"
+label = "Cost, name"
+fields = ["cost", "name"]
+
+# ---- Queries (BuildQL) ------------------------------------------------------
+# Any key of the card's attrs or catalog data also works as is.
+# Reference: docs/BUILDQL.md.
+
+[query]
+text_fields = ["text", "flavor", "shadow"]
+
+[query.split]
+traits = "."
+keywords = "."
+
+[query.fields]
+name = "raw.name"
+type = "attrs.kind"
+sphere = "attrs.sphere"
+trait = "raw.traits"
+keyword = "raw.keywords"
+wil = "attrs.willpower"
+atk = "attrs.attack"
+def = "attrs.defense"
+hp = "attrs.hit_points"
+unique = "attrs.unique"
+set = "raw.pack_code"
+
+[query.help]
+name = "Card name"
+trait = "Traits, one at a time: trait = \"dwarf\""
+keyword = "Keywords: keyword = \"ranged\""
+type = "hero, ally, attachment, event, side_quest, contract, objective, treasure"
+sphere = "leadership, lore, spirit, tactics, neutral, baggins, fellowship"
+cost = "Resource cost (none for heroes)"
+threat = "A hero's threat cost"
+wil = "Willpower; also atk, def, hp"
+text = "Card text"
+unique = "true or false"
+set = "Pack id, such as core_set"
+deck_limit = "Copies allowed in a deck"
+
+# ---- Deck statistics (the deck page's Statistics section) -------------------
+# Reference: docs/DECKBUILDER.md ("Charts"). Charts count the whole deck, heroes
+# included.
+
+[[charts]]
+title = "Card types"
+field = "kind"
+skip = ["hero"]
+
+[[charts]]
+title = "Spheres"
+field = "sphere"
+colors = true
+
+[[charts]]
+title = "Cost"
+field = "cost"
+type = "curve"
+max = 5
+
+[[charts]]
+title = "Traits"
+field = "traits"
+split = "."
+limit = 12
+
+# ---- Draw odds (deck page; deckbuilder/stats.py draw_odds) ------------------
+# Six cards to start, one more each round's resource phase. Heroes start in play
+# and aren't drawn (draw_deck in deckbuilder.py).
+[draws]
+hand = 6
+per_turn = 1
+default = 3
+charts = ["Card types", "Spheres", "Cost", "Traits"]
+help = "Chance of at least one such card by the round shown, before any mulligan"
+
+# ---- [tokens] in card text -------------------------------------------------
+# Drawn as small text badges (plain text, so the repo carries no icon font).
+
+[icons]
+willpower = { label = "Willpower", css = "skill" }
+attack = { label = "Attack", css = "skill" }
+defense = { label = "Defense", css = "skill" }
+threat = { label = "Threat", css = "skill" }
+leadership = { label = "Leadership", css = "token" }
+lore = { label = "Lore", css = "token" }
+spirit = { label = "Spirit", css = "token" }
+tactics = { label = "Tactics", css = "token" }
+baggins = { label = "Baggins", css = "token" }
+fellowship = { label = "Fellowship", css = "token" }
+mastery = { label = "Mastery", css = "token" }

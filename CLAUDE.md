@@ -17,7 +17,8 @@ Games (`GAME_MODULES` in `tcgnecro/games/__init__.py`): `ahlcg` (Arkham Horror,
 ArkhamDB data), `marvel_champions` (MarvelCDB data), `swlcg` (Star Wars LCG),
 `meccg` (Middle-earth CCG), `city_of_heroes`, `lotrlcg` (LOTR LCG, Hall of Beorn +
 RingsDB + DragnCards data). swlcg, meccg and city_of_heroes use bundled JSON in their
-game folder. Every game has proxies; all but lotrlcg have a deck builder.
+game folder. Every game has proxies and a deck builder; ahlcg, marvel_champions and
+lotrlcg decks import and sync from ArkhamDB, MarvelCDB and RingsDB.
 
 ## Commands
 
@@ -55,6 +56,7 @@ previews use a scratch copy**: copy `index.db`, `users.json`, `decks/`; symlink
 | `tcgnecro/games/<id>/` | per game: catalog (`load_source` → `build_catalog`), `backs/`, `display_rotation`, `DESCRIPTION`, `LOGO_TILE`, deck builder (`deckbuilder.py` rules + `deckbuilder.toml` config) |
 | `tcgnecro/games/custom.py` | merges `data/custom/<game>/` cards into catalogs, skipping bad records with warnings |
 | `tcgnecro/deckbuilder/` | game-agnostic deck builder: plugin base, registry/pools, filters, routes, sync (ArkhamDB/MarvelCDB), `simulate.py` (deck simulation core), `effects/` (card effects engine: expressions, entries, running), `buildql.py` (Query box language), templates |
+| `tcgnecro/games/lotrlcg/deckbuilder.py` | LOTR rules (heroes in the slots, no identity; contracts that change deckbuilding) and RingsDB import: decklists by API, shared decks parsed from their page (RingsDB has no public deck API) |
 | `tcgnecro/games/ahlcg/simulate.py` | Arkham deck simulator (Monte Carlo); card effects in `sim_effects.json` (servers add `data/custom/ahlcg/sim_effects.json`), checked against `sim_vocab.py`; bags in `chaos_bags.toml`. `tests/test_sim_golden.py` pins its results: regenerate with `python -m tests.sim_golden` only for an intended change |
 | `tcgnecro/templates/`, `static/` | Jinja + HTMX pages; `app.css`; `static/logos/<id>.(svg\|png\|webp\|jpg)` replaces a game's text tile |
 | `deploy/`, `compose.yaml`, `Dockerfile` | Docker image, compose (optional `https` Caddy and `tunnel` cloudflared profiles), update timer |
