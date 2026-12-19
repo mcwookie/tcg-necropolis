@@ -242,6 +242,45 @@ CUSTOM_REQUIRED = ("code", "name", "pack_code", "position", "type_code")
 CUSTOM_PACK_REQUIRED = ("code", "name")
 
 
+# Packs that open a wave: the Core Set and each campaign ("story") box. The hero
+# and scenario packs released after one belong to its wave, as FFG grouped them.
+# MarvelCDB's API doesn't say which packs are campaign boxes (its data repo's
+# pack_type_code does, and is used when present), so new boxes go here.
+WAVE_STARTS = {"core", "trors", "gmw", "mts", "sm", "mut_gen", "next_evol", "aoa", "aos", "cw", "fne"}
+
+
+def pack_sort_key(pack: dict) -> str | None:
+    """Release date, then MarvelCDB's position for packs released together
+    (a campaign box before its heroes): "2022-09-30#033"."""
+    date = pack.get("available") or None
+    if date and isinstance(pack.get("position"), int):
+        return f"{date}#{pack['position']:03}"
+    return date
+
+
+def wave_groups(packs: list[dict]) -> dict[str, tuple[str, int]]:
+    """pack code -> (group name, group order) for the Collection page: each
+    wave, named after the box that opened it, in MarvelCDB's pack order. A
+    custom pack can name its own group with `cycle`; one without a position
+    goes under "Other packs" (when the official packs have positions)."""
+    groups: dict[str, tuple[str, int]] = {}
+    current: tuple[str, int] | None = None
+    official = [p for p in packs if not p.get("cycle")]
+    if any(isinstance(p.get("position"), int) for p in official):
+        ordered = sorted((p for p in official if isinstance(p.get("position"), int)), key=lambda p: p["position"])
+    else:   # no positions at all: release order gives the same waves
+        ordered = sorted(official, key=lambda p: p.get("available") or "9999")
+    for i, p in enumerate(ordered, 1):
+        if current is None or p["code"] in WAVE_STARTS or p.get("pack_type_code") in ("core", "story"):
+            current = (p["name"], i)
+        groups[p["code"]] = current
+    for p in packs:
+        if p.get("cycle"):
+            groups[p["code"]] = (p["cycle"], 900)
+        groups.setdefault(p["code"], ("Other packs", 999))
+    return groups
+
+
 def load_catalog(refresh: bool = False) -> Catalog:
     return build_catalog(*load_source(refresh))
 
@@ -250,7 +289,8 @@ def build_catalog(packs: list[dict], cards: list[dict]) -> Catalog:
     """The catalog from MarvelCDB-style packs and cards (official plus custom)."""
     cards = with_back_types(cards)
     catalog = Catalog(GAME_ID, NAME)
-    # MarvelCDB packs carry no cycle, so the Collection page lists them by release date.
-    catalog.packs = [Pack(p["code"], p["name"], p.get("available") or None) for p in packs]
+    groups = wave_groups(packs)
+    catalog.packs = [Pack(p["code"], p["name"], pack_sort_key(p),
+                          group=groups[p["code"]][0], group_order=groups[p["code"]][1]) for p in packs]
     catalog.cards, catalog.versions = build(printed_cards(cards))
     return catalog

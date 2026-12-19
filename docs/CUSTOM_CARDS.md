@@ -176,10 +176,17 @@ true`, linked with `linked_to_code` both ways), plus its hero cards with the her
 hero. Its obligation and nemesis set use the same `card_set_code` (nemesis:
 `<set>_nemesis`).
 
+On the Collection page a custom pack with a `position` past the official ones joins the
+last wave unless you give it `"cycle": "Group name"`, which puts it in a group of its own
+(packs sharing a `cycle` are grouped together). One without a `position` goes under
+"Other packs".
+
 ## Star Wars LCG (`swlcg`)
 
 Required on a card: `unique_id`, `name`, `pack_code`, `card_type`, `side`. Required on a
-pack: `code`, `name`, `position` (orders packs; use something high, like 99).
+pack: `code`, `name`, `position` (orders packs; use something high, like 99). A custom
+pack goes under "Other packs" on the Collection page, or in a group of its own with
+`"cycle": "Group name"`.
 
 An objective set is an objective and five command cards sharing `objective_set_number`
 (pick a number official sets don't use, e.g. 900 and up), numbered 1 to 6 in
@@ -235,6 +242,8 @@ Required on a card: `code` (the id images are named by), `name`, `pack_code`, `t
 (Hall of Beorn's card type: Hero, Ally, Attachment, Event, Enemy, Location, Treachery,
 Objective, Objective_Ally, Quest, ...). Required on a pack: `code`, `name`. The other
 fields (`sphere`, `traits`, `text`, `stats`...) are listed in `games/lotrlcg/__init__.py`.
+A custom pack goes under "Other packs" on the Collection page, or in a group of its own
+with `"cycle": "Group name"`.
 
 ```json
 [

@@ -27,7 +27,9 @@ Records passed between load_source and build_catalog (and used by custom
 cards, data/custom/lotrlcg/):
 
 packs: code, name, available (release date "YYYY-MM-DD" or ""),
-       group ("Official", "Nightmare", "ALeP", "Community")
+       group ("Official", "Nightmare", "ALeP", "Community"),
+       cycle_position (RingsDB's cycle number, or null) and cycle (its
+       Collection page name, or ""); see pack_group
 cards: code (printing id, used in image names), name, pack_code, position,
        quantity, type (Hall of Beorn card type: "Hero", "Objective_Ally"...),
        sphere, is_unique, traits, keywords, text, shadow, flavor, subtitle,
@@ -321,6 +323,7 @@ def load_source(refresh: bool = False) -> tuple[list[dict], list[dict]]:
     alep_pack_ids = {pack_id(p["name"]) for p in ringsdb_packs if p["name"].startswith("ALeP - ")}
     dates = {pack_id(p["name"]): p.get("available") or "" for p in ringsdb_packs}
     dates.update(ffg_release_dates())
+    cycles = ringsdb_cycles(ringsdb_packs)
 
     packs: dict[str, dict] = {}
 
@@ -333,8 +336,9 @@ def load_source(refresh: bool = False) -> tuple[list[dict], list[dict]]:
             else:
                 group = "ALeP" if pid in alep_pack_ids or name.startswith("ALeP") else "Community"
                 display = f"{group} - {canonical_pack_name(name)}"
+            cycle_position, cycle = cycles.get(cycle_pack_id(pid, cycles), (None, ""))
             packs[pid] = {"code": pid, "name": display, "available": dates.get(pid, ""),
-                          "group": group}
+                          "group": group, "cycle_position": cycle_position, "cycle": cycle}
         return pid
 
     cards: list[dict] = []
@@ -547,7 +551,86 @@ def display_rotation(attrs: dict | None, side: str) -> int:
     return 0
 
 
-GROUP_ORDER = {"Official": 0, "Nightmare": 1, "ALeP": 2, "Community": 3}
+# ----- Collection page groups -----------------------------------------------------
+
+# RingsDB cycle numbers (its packs API's cycle_position) -> the Collection page
+# group. A deluxe box shares its cycle's group, as do the campaign and hero
+# expansions that repackage it. A number missing here (a new cycle) is named
+# after its first pack.
+CYCLE_LABELS = {
+    1: "Core Set", 2: "Revised Core Set",
+    10: "Shadows of Mirkwood",
+    11: "Dwarrowdelf", 12: "Dwarrowdelf",
+    13: "Against the Shadow", 14: "Against the Shadow",
+    15: "The Ring-maker", 16: "The Ring-maker",
+    17: "Angmar Awakened", 18: "Angmar Awakened", 19: "Angmar Awakened",
+    20: "Dream-chaser", 21: "Dream-chaser", 22: "Dream-chaser",
+    23: "The Haradrim", 24: "The Haradrim",
+    25: "Ered Mithrin", 26: "Ered Mithrin", 27: "Ered Mithrin",
+    28: "The Vengeance of Mordor", 29: "The Vengeance of Mordor",
+    30: "Oaths of the Rohirrim", 31: "Oaths of the Rohirrim",
+    32: "Fell Summer", 33: "Fell Summer",
+    40: "The Hobbit", 41: "The Lord of the Rings",
+    50: "Standalone scenarios",
+    60: "Starter decks", 61: "Starter decks",
+    70: "Messenger of the King Allies",
+}
+
+# Hall of Beorn packs RingsDB doesn't list, and the RingsDB pack whose cycle
+# they belong to. Packs ending in " Hero Expansion", " Campaign Expansion" or
+# " Preorder Promotion" are matched by what's left of the name.
+CYCLE_ALIASES = {
+    "the_fellowship_of_the_ring": "the_black_riders",
+    "the_two_towers": "the_treason_of_saruman",
+    "the_return_of_the_king": "the_flame_of_the_west",
+}
+_PACK_SUFFIXES = ("_hero_expansion", "_campaign_expansion", "_preorder_promotion")
+
+
+def ringsdb_cycles(ringsdb_packs: list[dict]) -> dict[str, tuple[int, str]]:
+    """pack id -> (cycle number, Collection page group name), from RingsDB's packs."""
+    first: dict[int, str] = {}
+    for p in sorted(ringsdb_packs, key=lambda p: (p.get("available") or UNDATED, p.get("position") or 0)):
+        if isinstance(p.get("cycle_position"), int):
+            first.setdefault(p["cycle_position"], canonical_pack_name(p["name"]))
+    return {pack_id(p["name"]): (p["cycle_position"], CYCLE_LABELS.get(p["cycle_position"]) or first[p["cycle_position"]])
+            for p in ringsdb_packs if isinstance(p.get("cycle_position"), int)}
+
+
+def cycle_pack_id(pid: str, cycles: dict) -> str:
+    """The RingsDB pack whose cycle a pack belongs to: itself, or for a Hall of
+    Beorn-only pack, the one it repackages or promotes (CYCLE_ALIASES)."""
+    if pid in cycles:
+        return pid
+    if pid in CYCLE_ALIASES:
+        return CYCLE_ALIASES[pid]
+    for suffix in _PACK_SUFFIXES:
+        if pid.endswith(suffix):
+            base = pid.removesuffix(suffix)
+            # "Angmar Awakened Hero Expansion" repackages the Angmar Awakened cycle,
+            # whose group RingsDB names after a pack in it.
+            return base if base in cycles else next(
+                (p for p, (_, name) in cycles.items() if normalize(name) == base), base)
+    return pid
+
+
+GROUP_ORDER = {"Official": 0, "Nightmare": 100, "ALeP": 200, "Community": 300}
+
+
+def pack_group(pack: dict) -> tuple[str, int]:
+    """(group name, group order) for the Collection page: official packs by
+    RingsDB cycle, then Nightmare decks, then ALeP's packs by cycle, then other
+    community packs. An official pack with no cycle goes under "Other packs"."""
+    kind = pack.get("group") or "Official"
+    cycle, position = pack.get("cycle") or "", pack.get("cycle_position")
+    position = position if isinstance(position, int) else 99
+    if kind == "Official":
+        return (cycle, position) if cycle else ("Other packs", 99)
+    if kind == "ALeP":
+        return (f"ALeP - {cycle}", 200 + position) if cycle else ("ALeP", 299)
+    if cycle:   # a custom pack naming its own group
+        return cycle, GROUP_ORDER.get(kind, 400) + position
+    return kind, GROUP_ORDER.get(kind, 400) + 99
 
 # Custom cards (data/custom/lotrlcg/, see games/custom.py) use the card fields above.
 CUSTOM_REQUIRED = ("code", "name", "pack_code", "type")
@@ -569,9 +652,8 @@ def build_catalog(packs: list[dict], cards: list[dict]) -> Catalog:
 
     catalog = Catalog(GAME_ID, NAME)
     catalog.packs = [
-        Pack(p["code"], p["name"], p.get("available") or UNDATED,
-             group=p.get("group") or "Official", group_order=GROUP_ORDER.get(p.get("group"), 9))
-        for p in packs
+        Pack(p["code"], p["name"], p.get("available") or UNDATED, group=group, group_order=order)
+        for p in packs for group, order in [pack_group(p)]
     ]
     # Every printing's RingsDB code, so RingsDB decks (which name a printing:
     # the Core Set or the Revised Core Set Aragorn) find the card.
