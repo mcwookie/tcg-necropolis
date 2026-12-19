@@ -90,9 +90,34 @@ def load_catalog(refresh: bool = False) -> Catalog:
     return build_catalog(*load_source(refresh))
 
 
+# Collection page groups, by pack position: the Core Set and deluxe boxes
+# together, then each cycle of six Force Packs.
+DELUXE_POSITIONS = {1, 8, 9, 16, 23, 30}
+CYCLES = [(2, 7, "Hoth cycle"), (10, 15, "Echoes of the Force cycle"), (17, 22, "Rogue Squadron cycle"),
+          (24, 29, "Endor cycle"), (31, 36, "Opposition cycle"), (37, 42, "Alliances cycle")]
+
+
+def pack_group(pack: dict) -> tuple[str, int]:
+    """(group name, group order) for the Collection page. A custom pack can
+    name its own group with `cycle`; otherwise one past the official packs
+    goes under "Other packs"."""
+    if pack.get("cycle"):
+        return pack["cycle"], 900
+    position = pack["position"]
+    if position in DELUXE_POSITIONS:
+        return "Core Set and deluxe expansions", 0
+    for order, (first, last, name) in enumerate(CYCLES, 1):
+        if first <= position <= last:
+            return name, order
+    return "Other packs", 999
+
+
 def build_catalog(packs: list[dict], cards: list[dict]) -> Catalog:
     catalog = Catalog(GAME_ID, NAME)
-    catalog.packs = [Pack(p["code"], p["name"], f"{p['position']:02}") for p in packs]
+    catalog.packs = []
+    for p in packs:
+        group, order = pack_group(p)
+        catalog.packs.append(Pack(p["code"], p["name"], f"{p['position']:02}", group=group, group_order=order))
     for c in cards:
         catalog.cards.append(Card(
             c["unique_id"],

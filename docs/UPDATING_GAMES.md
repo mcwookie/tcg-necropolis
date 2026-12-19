@@ -178,7 +178,9 @@ decks that name a taboo list get a warning that it isn't applied.
 SWLCG's data is bundled in the repo because there is no maintained online source:
 
 - `tcgnecro/games/swlcg/swlcg_packs.json`: `{"code", "name", "position"}`. `position` orders
-  packs; newer is higher.
+  packs; newer is higher. The Collection page groups packs by position (`DELUXE_POSITIONS`
+  and `CYCLES` in `games/swlcg/__init__.py`); a new pack needs an entry there or it goes
+  under "Other packs".
 - `tcgnecro/games/swlcg/swlcg_cards.json`: one entry per card. See the docstring in
   `games/swlcg/__init__.py` (and upstream's `models.rs`) for the fields. `unique_id` is
   the card id used in image names, and `label` is the title used in decklists, so make it
@@ -208,6 +210,14 @@ points...), for City of Heroes from the Homecoming wiki's card pages (powersets,
 powers, signature powers' heroes...).
 
 ---
+
+## Marvel Champions: Collection page waves
+
+The Collection page groups Marvel packs by wave: the Core Set or a campaign box, then every
+hero and scenario pack after it in MarvelCDB's pack order. MarvelCDB's API doesn't say which
+packs are campaign boxes, so their codes are listed in `WAVE_STARTS` in
+`games/marvel_champions/__init__.py`. When a new campaign box comes out, add its code there
+and run `tcgnecro catalog marvel_champions --refresh`; until then its packs join the previous wave.
 
 ## Marvel Champions: two-sided cards named differently
 
@@ -262,6 +272,14 @@ already have.
 **Release dates:** RingsDB dates some reprint products by their original contents. FFG's
 own release dates in `games/lotrlcg/ffg_release_dates.json` win; add a line there for a
 new official product.
+
+**Collection page groups:** packs are grouped by RingsDB's cycle number (`cycle_position`
+in its packs API), named by `CYCLE_LABELS` in `games/lotrlcg/__init__.py`. A number
+missing there is named after its first pack, so a new cycle works without changes; add a
+label to put a deluxe box in the same group as its cycle. Hall of Beorn packs RingsDB
+doesn't list find their cycle by name: "X Hero Expansion", "X Campaign Expansion" and
+"X Preorder Promotion" join X's group, and `CYCLE_ALIASES` covers the rest (the revised
+saga boxes). An official pack left over goes under "Other packs".
 
 ## Fixing or replacing a single image
 

@@ -128,7 +128,10 @@ or `Daisy Walker (rod 1)` in Arkham. Use the autocomplete to find the exact titl
 
 **Manage collection** on a game's page records which packs you own, separately for each
 game (tabs at the top switch games). Packs are grouped by cycle; tick a cycle's name to select all of it. Save when
-done.
+done. Arkham groups by ArkhamDB's cycles; Star Wars LCG puts the Core Set and deluxe
+boxes together, then each Force Pack cycle; Marvel Champions groups by wave (the Core Set
+or a campaign box and the hero and scenario packs released after it); LOTR LCG groups by
+RingsDB's cycles (a deluxe box with its cycle), then Nightmare decks, then ALeP's cycles.
 
 - Owning a repackaged box, like *The Dunwich Legacy Investigator Expansion*, counts as
   owning the player cards from the original Dunwich packs. Owning the Revised Core
