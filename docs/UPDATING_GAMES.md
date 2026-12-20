@@ -267,7 +267,10 @@ like the Dream-chaser hero pack's, carry another card's code and are dropped); o
 the code is found in RingsDB's data by pack, position and name. That covers ALeP cards
 too, which RingsDB hosts. Messenger of the King heroes share their original's position in
 RingsDB's pack, so positions only skip RingsDB cards that Hall of Beorn or DragnCards
-already have.
+already have. When RingsDB has two cards with one name in one pack, the same card listed
+twice keeps one id and both codes; a different card (the two "(MotK) Anborn" heroes, or
+ALeP's and FFG's Messenger of the King packs, which share a pack id) gets its pack
+position added to its id (`_motk__anborn_messenger_of_the_king_allies_114`).
 
 **Release dates:** RingsDB dates some reprint products by their original contents. FFG's
 own release dates in `games/lotrlcg/ffg_release_dates.json` win; add a line there for a

@@ -647,8 +647,16 @@ is legal here.
   `attrs["ringsdb_codes"]` (one per printing, see UPDATING_GAMES.md). Unknown codes stay
   in the deck and are reported.
 
-**Checked against real data:** see the PR that added this; decklists published on RingsDB
-import with every card found and validate legal.
+**Checked against real data:** 6,179 decklists published on RingsDB (every tenth day,
+June 2014 to December 2026). Every card code but 27 (seven campaign treasures, which come
+from Hall of Beorn's encounter export, not in that test) found its card, by name. 6,009
+validate legal. The other 170 break the rules too, and RingsDB publishes them anyway: 126
+have fewer than 50 cards (RingsDB lets 30 to 49 through as "not for tournament play"), 15
+break Bond of Friendship, 19 have too many heroes, 10 go over a copy limit outside Bond
+decks (two Magic Rings), and one combines five contracts. Starting threat matches
+RingsDB's stored value for all but 12, older decklists saved before RingsDB counted Folco
+Boffin or that count a "(MotK)" hero for Mirlonde and Folco, which RingsDB's own builder
+doesn't.
 
 Not yet: card art crops (`[art]`) and campaign-mode cards (boons, burdens).
 
