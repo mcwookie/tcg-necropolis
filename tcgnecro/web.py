@@ -18,7 +18,7 @@ import os
 import hashlib
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
@@ -64,7 +64,8 @@ async def lifespan(app):
         task.cancel()
 
 
-app = FastAPI(title="TCG Necropolis", lifespan=lifespan)
+# No generated API docs: they would list the proxy routes to people without the permission.
+app = FastAPI(title="TCG Necropolis", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 app.include_router(auth.router)
 app.include_router(home.router)
@@ -72,6 +73,8 @@ app.include_router(collection_page.router)
 app.include_router(deckbuilder_router)
 app.include_router(viewer_router)
 auth.install(app, https_only=os.environ.get("TCGNECRO_SECURE_COOKIES") == "1")
+
+PROXIES = [Depends(auth.require_proxies)]   # routes only for profiles that may print proxies
 
 
 class ListItem(BaseModel):
@@ -137,7 +140,7 @@ def healthz():
     return Response("ok", media_type="text/plain")
 
 
-@app.get("/proxies", response_class=HTMLResponse)
+@app.get("/proxies", response_class=HTMLResponse, dependencies=PROXIES)
 def index(request: Request, game: str | None = None):
     """The proxy printer, opened on `game` (from its game page) when given."""
     conn = db.connect()
@@ -154,7 +157,7 @@ def index(request: Request, game: str | None = None):
     })
 
 
-@app.get("/api/games/{game}")
+@app.get("/api/games/{game}", dependencies=PROXIES)
 def game_info(game: str, request: Request):
     conn = db.connect()
     packs = conn.execute(
@@ -178,7 +181,7 @@ def game_info(game: str, request: Request):
     }
 
 
-@app.get("/api/games/{game}/packs/{pack}/cards")
+@app.get("/api/games/{game}/packs/{pack}/cards", dependencies=PROXIES)
 def pack_card_list(game: str, pack: str):
     """A pack's cards for the picker, in pack order, each with its quantity in
     the pack and the image that would print."""
@@ -198,7 +201,7 @@ class ImportRequest(BaseModel):
     decklist: str
 
 
-@app.post("/api/parse")
+@app.post("/api/parse", dependencies=PROXIES)
 def parse_into_list(req: ImportRequest):
     """Decklist text -> proxy-list rows, one per printing chosen (quantities
     added up), so pasted lists land in the same list as picked cards."""
@@ -225,7 +228,7 @@ def parse_into_list(req: ImportRequest):
     return {"items": list(rows.values()), "not_found": not_found, "no_image": no_image}
 
 
-@app.post("/api/resolve")
+@app.post("/api/resolve", dependencies=PROXIES)
 def resolve_deck(req: DeckRequest):
     res = _resolve(req)
     return {
@@ -252,7 +255,7 @@ def resolve_deck(req: DeckRequest):
     }
 
 
-@app.post("/api/pdf")
+@app.post("/api/pdf", dependencies=PROXIES)
 def make_pdf(req: PdfRequest):
     res = _resolve(req)
     if not res.printings:

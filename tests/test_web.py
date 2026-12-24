@@ -31,6 +31,7 @@ def client(tmp_path, monkeypatch):
     from tcgnecro.web import app
     c = TestClient(app)
     c.post("/login/setup", data={"name": "Brian"})
+    users.update(users.by_name("Brian").id, can_proxy=True)
     yield c
     users._cache = None
 
@@ -131,6 +132,7 @@ def two_packs(tmp_path, monkeypatch):
     from tcgnecro.web import app
     c = TestClient(app)
     c.post("/login/setup", data={"name": "Brian"})
+    users.update(users.by_name("Brian").id, can_proxy=True)
     yield c
     users._cache = None
 

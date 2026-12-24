@@ -31,11 +31,12 @@ from dataclasses import dataclass
 import json
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from markupsafe import Markup
 
 from tcgnecro import db, ownership
+from tcgnecro.auth import current_user, require_proxies
 from tcgnecro.decklist import CardRequest, pack_cards, pick_printings
 from tcgnecro.deckbuilder import filters
 from tcgnecro.deckbuilder.model import Deck, DeckCard, Pool
@@ -430,7 +431,7 @@ def _rows(request: Request, game_id: str, offset: int = 0) -> dict:
         "list_url": f"{base}/list",
         "reset_url": base,
         "detail_base": f"{base}/",
-        "can_print": bool(pool.images),
+        "can_print": bool(pool.images) and current_user(request).can_proxy,
         # For the print list (print_list below), not the templates.
         "all_cards": cards,
         "first_printing": first_printing,
@@ -455,7 +456,7 @@ def card_list(request: Request, game_id: str, offset: int = 0):
     return response
 
 
-@router.get("/print-list")
+@router.get("/print-list", dependencies=[Depends(require_proxies)])
 def print_list(request: Request, game_id: str):
     """The filtered cards as rows for the proxy printer's list (its page adds
     them when opened from the viewer's "Print these cards" link). One row per

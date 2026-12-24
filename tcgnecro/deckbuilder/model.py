@@ -221,6 +221,7 @@ class Selection:
     label: str
     options: list[tuple[str, str]]  # (value, label)
     value: str | None = None
+    proxies: bool = False   # only about printing: hidden from people who can't print proxies
 
 
 @dataclass

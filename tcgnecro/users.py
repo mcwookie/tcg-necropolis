@@ -35,6 +35,10 @@ class User:
     name: str
     is_admin: bool = False
     email: str | None = None
+    # May print proxies. Off unless an admin turns it on; without it the app
+    # doesn't mention proxies at all (auth.require_proxies). A field rather
+    # than a pref because people save their own prefs, but not this.
+    can_proxy: bool = False
     # Accounts at sign-in providers that map to this profile, e.g.
     # {"provider": "github", "subject": "12345"}. Unused until SSO is added.
     identities: list[dict] = field(default_factory=list)
@@ -115,7 +119,8 @@ def find(name_or_id: str) -> User:
     return user
 
 
-def create(name: str, email: str | None = None, is_admin: bool = False) -> User:
+def create(name: str, email: str | None = None, is_admin: bool = False,
+           can_proxy: bool = False) -> User:
     """Add a profile. The very first profile is always an admin, and takes
     ownership of any decks made before profiles existed."""
     from tcgnecro.deckbuilder import store  # avoid an import cycle at load time
@@ -129,7 +134,8 @@ def create(name: str, email: str | None = None, is_admin: bool = False) -> User:
             raise UserError(f"There is already a profile named '{name}'")
         first = not users
         email = _check_email(users, email, None)
-        user = User(id=uuid.uuid4().hex[:12], name=name, email=email, is_admin=is_admin or first)
+        user = User(id=uuid.uuid4().hex[:12], name=name, email=email, is_admin=is_admin or first,
+                    can_proxy=can_proxy)
         users[user.id] = user
         _write(users)
     if first:

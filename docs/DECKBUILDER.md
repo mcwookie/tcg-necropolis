@@ -81,7 +81,7 @@ Only `build_card` is required. Every other hook has a default that gives a plain
 | `deck_pool(deck, pool) -> Pool` | the pool | The pool as one deck sees it, when deck choices change cards (Arkham taboo lists). Routes call it per request; must be cheap and idempotent |
 | `identities(pool)` | `[]` | Cards a deck is built around (investigators, heroes...) |
 | `start_deck(deck, pool)` | nothing | Called once on creation: add required cards, default choices |
-| `selections(deck, pool) -> [Selection]` | `[]` | Choices shown as dropdowns; stored in `deck.meta[key]` |
+| `selections(deck, pool) -> [Selection]` | `[]` | Choices shown as dropdowns; stored in `deck.meta[key]`. Set `proxies=True` on one that only affects printing, to hide it from people who can't print proxies |
 | `is_legal(card, deck, pool)` | `True` | Drives the "legal" toggle filter; ignore per-option limits here |
 | `toggle_filter(key, card, deck, pool)` | `"legal"` → `is_legal` | Meaning of each `type = "toggle"` filter |
 | `max_copies(card, deck)` | `attrs.deck_limit` or `default_copies` | Caps the + button |

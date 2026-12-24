@@ -20,7 +20,7 @@
   </section>
 
   <div class="game-actions">
-    {% if game.printable %}<a class="btn" href="/proxies?game={{ game.id }}">Print proxies</a>{% endif %}
+    {% if game.printable and request.state.user.can_proxy %}<a class="btn" href="/proxies?game={{ game.id }}">Print proxies</a>{% endif %}
     {% if game.has_builder %}<a class="btn ghost" href="/decks?game={{ game.id }}#new">+ New deck</a>{% endif %}
     {% if game.has_builder %}<a class="btn ghost" href="/games/{{ game.id }}/cards">Card viewer</a>{% endif %}
     <a class="btn ghost" href="/collection/{{ game.id }}">Manage collection</a>
@@ -52,7 +52,7 @@
       <section class="panel">
         <h3>Your collection</h3>
         {% if owned is none %}
-        <p class="muted small">Not set up yet. Tick the packs you own, and the deck builder and proxy printer can filter by them.</p>
+        <p class="muted small">Not set up yet. Tick the packs you own, and the deck builder {{ "and proxy printer " if request.state.user.can_proxy }}can filter by them.</p>
         {% else %}
         <p class="muted small" style="margin:0 0 6px">{{ owned|length }} of {{ game.packs }} packs owned</p>
         <div class="bar"><div style="width: {{ (100 * owned|length / game.packs)|round|int if game.packs else 0 }}%"></div></div>
@@ -60,6 +60,7 @@
         {% endif %}
         <a class="small" href="/collection/{{ game.id }}">Manage collection →</a>
       </section>
+      {% if request.state.user.can_proxy %}
       <section class="panel">
         <h3>Proxies</h3>
         {% if game.printable %}
@@ -69,6 +70,7 @@
         <p class="muted small">No card scans for this game yet. Import a collection with <code>tcgnecro import</code>.</p>
         {% endif %}
       </section>
+      {% endif %}
     </div>
   </div>
 </div>

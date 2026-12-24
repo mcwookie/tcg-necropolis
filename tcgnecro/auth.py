@@ -196,6 +196,14 @@ def current_user(request: Request) -> users.User:
     return user
 
 
+def require_proxies(request: Request) -> None:
+    """Route dependency for everything that prints proxies. Without the
+    permission (User.can_proxy, set by an admin) the route is a plain 404, as
+    if it didn't exist."""
+    if not current_user(request).can_proxy:
+        raise HTTPException(404)
+
+
 def _safe_next(next_url: str | None) -> str:
     """Only allow redirects back into this site."""
     if next_url and next_url.startswith("/") and not next_url.startswith("//"):
@@ -288,13 +296,14 @@ def update_profile(request: Request, name: str = Form(...), email: str = Form(""
 
 
 @router.post("/profile/users")
-def add_profile(request: Request, name: str = Form(...), email: str = Form(""), is_admin: bool = Form(False)):
+def add_profile(request: Request, name: str = Form(...), email: str = Form(""), is_admin: bool = Form(False),
+                can_proxy: bool = Form(False)):
     """Admins add profiles for friends (they then pick it at /login, or with
     Cloudflare Access, sign in with that email)."""
     if not current_user(request).is_admin:
         raise HTTPException(403, "Only admins can add profiles")
     try:
-        new = users.create(name, email=email.strip() or None, is_admin=is_admin)
+        new = users.create(name, email=email.strip() or None, is_admin=is_admin, can_proxy=can_proxy)
     except users.UserError as e:
         return RedirectResponse("/profile?" + urlencode({"error": str(e)}), 303)
     return RedirectResponse("/profile?" + urlencode({"message": f"Added {new.name}"}), 303)
@@ -314,3 +323,16 @@ def set_profile_email(request: Request, user_id: str, email: str = Form("")):
     except users.UserError as e:
         return RedirectResponse("/profile?" + urlencode({"error": str(e)}), 303)
     return RedirectResponse("/profile?" + urlencode({"message": f"Saved {user.name}'s email"}), 303)
+
+
+@router.post("/profile/users/{user_id}/proxies")
+def set_profile_proxies(request: Request, user_id: str, enabled: bool = Form(...)):
+    """Admins choose who can print proxies (themselves included)."""
+    if not current_user(request).is_admin:
+        raise HTTPException(403, "Only admins can change this")
+    try:
+        user = users.update(user_id, can_proxy=enabled)
+    except users.UserError as e:
+        return RedirectResponse("/profile?" + urlencode({"error": str(e)}), 303)
+    return RedirectResponse("/profile?" + urlencode(
+        {"message": f"Proxy printing is {'on' if enabled else 'off'} for {user.name}"}), 303)

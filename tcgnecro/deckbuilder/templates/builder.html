@@ -19,5 +19,5 @@
   {% include "_deck.html" %}
 </div>
 
-{% include "_print.html" %}
+{% if request.state.user.can_proxy %}{% include "_print.html" %}{% endif %}
 {% endblock %}
