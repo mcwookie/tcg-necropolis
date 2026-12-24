@@ -2,7 +2,8 @@
 
 Build decks and print proxies for out-of-print card games, using your own card scans.
 
-- **Proxies:** pick cards from packs (or paste a decklist), set how many of each, and get a print-and-play PDF.
+- **Proxies:** pick cards from packs (or paste a decklist), set how many of each, and get a print-and-play PDF. Off by default; an admin
+  turns it on per person.
 - **Decks:** a deck builder with per-game rules, filters and validation for every game
   here, and any deck goes straight to the proxy printer. A query box takes
   arkham.build-style BuildQL (`trait = "spell" & level >= 2`) for finer card searches.

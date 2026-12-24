@@ -222,6 +222,7 @@ def client(tmp_path, monkeypatch):
     from tcgnecro.web import app
     c = TestClient(app)
     c.post("/login/setup", data={"name": "Tester"})
+    users.update(users.by_name("Tester").id, can_proxy=True)
     yield c
     registry._pools.clear()
     users._cache = None

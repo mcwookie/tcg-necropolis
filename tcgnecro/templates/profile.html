@@ -2,7 +2,7 @@
 {# Your profile, and for admins the list of profiles plus an "Add profile" form. #}
 {% block title %}Profile{% endblock %}
 {% block body %}
-<div class="narrow">
+<div class="narrow"{% if user.is_admin %} style="max-width:800px"{% endif %}>
   {% if error %}<p class="error-box">{{ error }}</p>{% endif %}
   {% if message %}<p class="flash">{{ message }}</p>{% endif %}
 
@@ -38,15 +38,19 @@
   <section class="panel">
     <h2 style="margin-top:0">Profiles</h2>
     <table class="decks">
-      <tr><th>Name</th><th>Email (sign-in)</th><th>Role</th><th>Decks</th><th>Since</th></tr>
+      <tr><th>Name</th><th>Proxy printing</th><th>Email (sign-in)</th><th>Role</th><th>Decks</th><th>Since</th></tr>
       {% for p in profiles %}
       <tr><td>{{ p.name }}</td>
+          <td><form method="post" action="/profile/users/{{ p.id }}/proxies" class="range" style="gap:6px; flex-wrap:nowrap; white-space:nowrap">
+                <input type="hidden" name="enabled" value="{{ 'false' if p.can_proxy else 'true' }}">
+                <span class="small">{{ "On" if p.can_proxy else "Off" }}</span>
+                <button class="ghost" aria-label="Turn proxy printing {{ 'off' if p.can_proxy else 'on' }} for {{ p.name }}">Turn {{ "off" if p.can_proxy else "on" }}</button></form></td>
           <td><form method="post" action="/profile/users/{{ p.id }}/email" class="range" style="gap:6px">
                 <input type="email" name="email" value="{{ p.email or '' }}" placeholder="friend@example.com"
                        aria-label="{{ p.name }}'s email" style="min-width:12em">
                 <button class="ghost">Save</button></form></td>
           <td class="small">{{ "admin" if p.is_admin else "member" }}</td>
-          <td>{{ deck_counts.get(p.id, 0) }}</td><td class="muted small">{{ when(p.created, "date") }}</td></tr>
+          <td>{{ deck_counts.get(p.id, 0) }}</td><td class="muted small" style="white-space:nowrap">{{ when(p.created, "date") }}</td></tr>
       {% endfor %}
     </table>
     <form method="post" action="/profile/users" style="margin-top:14px">
@@ -55,6 +59,7 @@
         <input type="text" id="new-name" name="name" required placeholder="Friend's name" style="flex:1 1 9em">
         <input type="email" name="email" placeholder="Their email" aria-label="Their email" style="flex:1 1 11em">
         <label class="check" style="white-space:nowrap"><input type="checkbox" name="is_admin" value="true" style="width:auto"> admin</label>
+        <label class="check" style="white-space:nowrap"><input type="checkbox" name="can_proxy" value="true" style="width:auto"> proxy printing</label>
         <button>Add</button>
       </div>
     </form>

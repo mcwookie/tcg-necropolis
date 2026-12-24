@@ -9,7 +9,10 @@ cd /path/to/tcgnecro
 .venv/bin/tcgnecro serve --reload        # restart on code changes (development)
 ```
 
-The top bar switches between **Proxies** and **Decks**. Your profile name (top right)
+Printing proxies is off until an admin turns it on for your profile; until then nothing
+in the app mentions it. See [Proxy printing](ACCOUNTS.md#proxy-printing).
+
+Your profile name (top right)
 opens your profile page; **Sign out** is next to it.
 
 Dates and times are shown in your device's time zone. To use a fixed zone instead (for
@@ -43,7 +46,7 @@ that **game's page**, which shows:
 
 - the game's logo and description, and how many expansions, cards and card scans the
   app has for it, plus how many packs you own;
-- buttons to **Print proxies**, start a **New deck**, open the **Card viewer**, and
+- buttons to **Print proxies** (if it's on for you), start a **New deck**, open the **Card viewer**, and
   **Manage collection**, each opened on this game;
 - your five most recently changed decks for the game, with a link to all of them (and
   to decks others have shared with you);
@@ -69,7 +72,9 @@ outline to show up in light mode. The bundled logos are webp, about 10–50 KB e
 
 ## Proxies page
 
-Open it with **Print proxies** on a game's page (`/proxies?game=<id>`).
+Open it with **Print proxies** on a game's page (`/proxies?game=<id>`). This page, and
+every other way to print below, needs [proxy printing](ACCOUNTS.md#proxy-printing) turned
+on for your profile.
 
 1. The game you came from is selected; you can switch games in the top bar.
 2. Build the **proxy list** on the right. Three ways to add cards, which all land in the
@@ -185,7 +190,7 @@ on hover and in its details, when your collection has a scan of the back.
   gives one heading per encounter set (in the order they're printed), with its cards in
   encounter set order; cards in no encounter set come last.
 - **Only cards I own** starts switched off here, even once your collection is set up.
-- **Print these cards** (above the list, when the game has scans) adds every card the
+- **Print these cards** (above the list, when the game has scans and you can print proxies) adds every card the
   filters show, not just the first page, to the Proxies page's list and opens it. Each
   card comes from its first chosen set (or its first set, if none are chosen), with as
   many copies as that set has. Cards with no scan are named instead. The cards are
@@ -250,7 +255,7 @@ hero's hand size, and MECCG a hand of 8; in those two games the stepper counts c
 drawn after the opening hand, since how many you draw each round depends on play.
 Each table can be folded away by clicking its heading.
 
-From the deck page you can print proxies, simulate (Arkham), export a text list or
+From the deck page you can print proxies (if it's on for you), simulate (Arkham), export a text list or
 JSON, copy, archive or delete the deck, write notes and manage syncing. To change the
 cards, name, visibility or choices such as a secondary class, press **Edit deck**; it
 opens the builder below, and **Done** comes back. A new deck opens straight in the

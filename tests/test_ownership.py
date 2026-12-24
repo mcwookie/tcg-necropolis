@@ -44,6 +44,7 @@ def client(setup):
     from tcgnecro.web import app
     c = TestClient(app)
     c.post("/login/setup", data={"name": "Brian"})
+    users.update(users.by_name("Brian").id, can_proxy=True)
     return c
 
 

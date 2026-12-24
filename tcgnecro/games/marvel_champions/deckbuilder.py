@@ -200,7 +200,7 @@ class MarvelChampionsPlugin(DeckbuilderPlugin):
             for i, key in enumerate(["aspect", "aspect2"][:wanted]):
                 out.append(Selection(key, "Aspect" if wanted == 1 else f"Aspect {i + 1}",
                                      choices, deck.meta.get(key) or ""))
-        out.append(Selection("print", "Print", PRINT_CHOICES, deck.meta.get("print") or "deck"))
+        out.append(Selection("print", "Print", PRINT_CHOICES, deck.meta.get("print") or "deck", proxies=True))
         return out
 
     def is_legal(self, card: DeckCard, deck: Deck, pool: Pool) -> bool:

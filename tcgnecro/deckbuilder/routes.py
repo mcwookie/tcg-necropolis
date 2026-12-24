@@ -25,11 +25,11 @@ import random
 import re
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from tcgnecro import db, ownership, users
-from tcgnecro.auth import current_user
+from tcgnecro.auth import current_user, require_proxies
 from tcgnecro.decklist import CardRequest, resolve
 from tcgnecro.deckbuilder import buildql, filters, registry, simulate, stats, store, sync
 from tcgnecro.deckbuilder.model import MAIN, VISIBILITIES, Deck, DeckCard, now
@@ -65,6 +65,11 @@ def _owned(request: Request, game_id: str, pool) -> set[str] | None:
         return ownership.owned_in_pool(conn, current_user(request), game_id, pool)
     finally:
         conn.close()
+
+
+def _selections(request: Request, plugin, deck: Deck, pool) -> list:
+    """The deck's choices, without the ones about printing for people who can't."""
+    return [s for s in plugin.selections(deck, pool) if not s.proxies or current_user(request).can_proxy]
 
 
 def _owner_name(deck: Deck) -> str:
@@ -130,7 +135,7 @@ def _deck_context(request: Request, deck: Deck, plugin, pool, message: str | Non
         "problems": problems,
         "flagged": flagged,
         "stats": plugin.stats(deck, pool),
-        "selections": plugin.selections(deck, pool),
+        "selections": _selections(request, plugin, deck, pool),
         "actions": plugin.actions(deck, pool),
         "missing_images": sum(1 for cid, _ in plugin.print_list(deck) if pool.resolve(cid) not in pool.images),
         "message": message,
@@ -432,7 +437,7 @@ async def change_meta(request: Request, deck_id: str):
     form = await request.form()
     deck = _load(request, deck_id, edit=True)
     plugin, pool = _game(deck.game)
-    selection_keys = {s.key: {v for v, _ in s.options} for s in plugin.selections(deck, pool)}
+    selection_keys = {s.key: {v for v, _ in s.options} for s in _selections(request, plugin, deck, pool)}
     refresh = False
 
     def change(d: Deck):
@@ -609,7 +614,7 @@ def export_json(request: Request, deck_id: str):
                     headers={"Content-Disposition": f'attachment; filename="{filename}.json"'})
 
 
-@router.post("/{deck_id}/pdf")
+@router.post("/{deck_id}/pdf", dependencies=[Depends(require_proxies)])
 def deck_pdf(request: Request, deck_id: str, page_size: str = Form("letter"), layout: str = Form("edge"),
              cut_lines: str = Form("margins"), double_sided: bool = Form(False),
              compact: bool = Form(False), back_label: str = Form(""), unowned_only: bool = Form(False)):

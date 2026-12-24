@@ -147,14 +147,14 @@ def cmd_user_list(args):
         print("No profiles yet. The first person to open the web app creates one, or use `tcgnecro user add`.")
     for u in profiles:
         owned = sum(1 for d in decks if d.owner == u.id)
-        print(f"{u.name:24} {'admin' if u.is_admin else 'member':7} {owned:3} decks  {u.email or ''}")
+        print(f"{u.name:24} {'admin' if u.is_admin else 'member':7} {owned:3} decks  {'proxies' if u.can_proxy else '':8} {u.email or ''}")
     unowned = sum(1 for d in decks if d.owner is None)
     if unowned:
         print(f"({unowned} deck(s) have no owner; admins can edit them)")
 
 
 def cmd_user_add(args):
-    user = users.create(args.name, email=args.email, is_admin=args.admin)
+    user = users.create(args.name, email=args.email, is_admin=args.admin, can_proxy=args.proxies)
     print(f"Added {user.name}{' (admin)' if user.is_admin else ''}")
 
 
@@ -174,6 +174,11 @@ def cmd_user_admin(args):
         raise users.UserError("Can't remove the last admin")
     users.update(user.id, is_admin=not args.off)
     print(f"{user.name} is {'no longer' if args.off else 'now'} an admin")
+
+
+def cmd_user_proxies(args):
+    user = users.update(users.find(args.name).id, can_proxy=not args.off)
+    print(f"Proxy printing is {'on' if user.can_proxy else 'off'} for {user.name}")
 
 
 def cmd_user_remove(args):
@@ -310,6 +315,7 @@ def main(argv=None):
     q.add_argument("name")
     q.add_argument("--email")
     q.add_argument("--admin", action="store_true")
+    q.add_argument("--proxies", action="store_true", help="let them print proxies")
     q.set_defaults(func=cmd_user_add)
     q = usub.add_parser("rename", help="rename a profile")
     q.add_argument("name")
@@ -323,6 +329,10 @@ def main(argv=None):
     q.add_argument("name")
     q.add_argument("--off", action="store_true")
     q.set_defaults(func=cmd_user_admin)
+    q = usub.add_parser("proxies", help="let a profile print proxies in the web app (--off to undo)")
+    q.add_argument("name")
+    q.add_argument("--off", action="store_true")
+    q.set_defaults(func=cmd_user_proxies)
     q = usub.add_parser("remove", help="delete a profile")
     q.add_argument("name")
     q.add_argument("--decks-to", metavar="NAME", help="profile that receives the removed profile's decks")

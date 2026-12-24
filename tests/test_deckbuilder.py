@@ -6,7 +6,7 @@ import sqlite3
 import pytest
 from fastapi.testclient import TestClient
 
-from tcgnecro import db
+from tcgnecro import db, users
 from tcgnecro.deckbuilder import filters, markup, registry, store
 from tcgnecro.deckbuilder.config import IconConfig
 from tcgnecro.deckbuilder.model import Deck
@@ -240,6 +240,7 @@ def client(tmp_path, monkeypatch):
     from tcgnecro.web import app
     client = TestClient(app)
     client.post("/login/setup", data={"name": "Tester"})   # first profile, signed in
+    users.update(users.by_name("Tester").id, can_proxy=True)
     yield client
     registry._pools.clear()
 

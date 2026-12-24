@@ -6,7 +6,7 @@
 <div class="wrap">
   <div>
     <h2 class="welcome">Welcome back, {{ request.state.user.name }}</h2>
-    <p class="muted" style="margin:0">Pick a game to build decks, print proxies, or track your collection.</p>
+    <p class="muted" style="margin:0">Pick a game to {{ "build decks, print proxies, or track your collection" if request.state.user.can_proxy else "build decks or track your collection" }}.</p>
   </div>
   {% if games %}
   <div class="game-grid">

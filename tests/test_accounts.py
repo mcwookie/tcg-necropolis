@@ -184,6 +184,7 @@ def test_time_zone_preference(app):
 
 def test_theme_preference(app):
     users.create("Alice")
+    users.update(users.by_name("Alice").id, can_proxy=True)    # to see /proxies
     alice = sign_in(app, "Alice")
     page = alice.get("/profile").text
     assert "Automatic: follow this device" in page and "data-theme" not in page
