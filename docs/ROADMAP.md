@@ -33,7 +33,7 @@ AGPL source link. See [ACCOUNTS.md](ACCOUNTS.md).
 
 ## Deck builder: features
 
-Deck sync with ArkhamDB is done (one-way, following upgrades; see USAGE.md). Still open:
+Deck sync with ArkhamDB and arkham.build is done (one-way, following upgrades; see USAGE.md). Still open:
 
 | Item | Size | Notes |
 |---|---|---|

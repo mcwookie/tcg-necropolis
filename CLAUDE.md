@@ -18,7 +18,7 @@ ArkhamDB data), `marvel_champions` (MarvelCDB data), `swlcg` (Star Wars LCG),
 `meccg` (Middle-earth CCG), `city_of_heroes`, `lotrlcg` (LOTR LCG, Hall of Beorn +
 RingsDB + DragnCards data). swlcg, meccg and city_of_heroes use bundled JSON in their
 game folder. Every game has proxies and a deck builder; ahlcg, marvel_champions and
-lotrlcg decks import and sync from ArkhamDB, MarvelCDB and RingsDB.
+lotrlcg decks import and sync from ArkhamDB (or arkham.build), MarvelCDB and RingsDB.
 
 ## Commands
 

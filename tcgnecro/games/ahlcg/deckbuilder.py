@@ -53,6 +53,7 @@ from tcgnecro.games.ahlcg.icons import slot_icon
 from markupsafe import Markup
 
 API = "https://arkhamdb.com/api/public"
+ARKHAM_BUILD_API = "https://api.arkham.build/v1/public"
 PLAYER_TYPES = {"investigator", "asset", "event", "skill"}
 WEAKNESS_SUBTYPES = {"weakness", "basicweakness"}
 DEFAULT_DECK_SIZE = 30
@@ -257,6 +258,11 @@ class AhlcgPlugin(DeckbuilderPlugin):
             original = raw.get("duplicate_of_code")
             if original and original in pool.cards:
                 pool.aliases[card_id] = original
+        # Fan-made cards also answer to their original codes (fmc.py), which
+        # is what arkham.build decks list.
+        for card_id, _, raw in rows:
+            if raw.get("fmc_code"):
+                pool.aliases[raw["fmc_code"]] = pool.resolve(card_id)
         return pool
 
     def identities(self, pool: Pool) -> list[DeckCard]:
@@ -683,7 +689,7 @@ class AhlcgPlugin(DeckbuilderPlugin):
         exp = deck.meta.get("experience")
         if exp:
             available = exp["earned"] + exp["adjustment"] - exp["spent"]
-            source = " (from ArkhamDB, as of the last sync)" if deck.sync else ""
+            source = f" (from {deck.sync['provider_name']}, as of the last sync)" if deck.sync else ""
             stats.append(Stat(
                 "XP to spend", str(available), ok=False if available < 0 else None,
                 title=f"Earned {exp['earned']} for this upgrade, adjustment {exp['adjustment']:+d}, "
@@ -774,9 +780,20 @@ class AhlcgPlugin(DeckbuilderPlugin):
     # shared. Upgrading a deck with experience creates a new deck and links
     # the versions with previous_deck / next_deck; sync follows next_deck to
     # the newest one. Private decks need ArkhamDB's login API (not supported).
+    #
+    # arkham.build decks use ArkhamDB's deck format. Its own decks have letters
+    # in their ids and come from its public API once shared; all-digit ids in
+    # its URLs are ArkhamDB decks it is only displaying, so those are fetched
+    # from ArkhamDB itself.
 
     def sync_link(self, source: str) -> dict | None:
         source = (source or "").strip()
+        if m := re.search(r"arkham\.build/(?:(deck|decklist)/view|share)/([A-Za-z0-9_-]+)", source):
+            kind, remote_id = m.group(1) or "deck", m.group(2)
+            if remote_id.isdigit():
+                return {"provider": "arkhamdb", "provider_name": "ArkhamDB", "kind": kind, "remote_id": remote_id}
+            return {"provider": "arkham.build", "provider_name": "arkham.build", "kind": "deck",
+                    "remote_id": remote_id}
         if m := re.search(r"arkhamdb\.com/decklist/(?:view/)?(\d+)", source):
             kind, remote_id = "decklist", m.group(1)
         elif m := re.search(r"arkhamdb\.com/deck/(?:view/)?(\d+)", source):
@@ -789,6 +806,8 @@ class AhlcgPlugin(DeckbuilderPlugin):
 
     def fetch_remote(self, link: dict, pool: Pool) -> RemoteDeck:
         kind, remote_id = link["kind"], str(link["remote_id"])
+        if link.get("provider") == "arkham.build":
+            return self._fetch_arkham_build(remote_id, pool)
         if kind == "auto":
             try:
                 data, kind = self._fetch("decklist", remote_id), "decklist"
@@ -804,19 +823,35 @@ class AhlcgPlugin(DeckbuilderPlugin):
             data = self._fetch("deck", str(nxt))
         return self._remote_from(data, kind, pool)
 
-    def _fetch(self, kind: str, remote_id: str) -> dict:
+    def _fetch_arkham_build(self, remote_id: str, pool: Pool) -> RemoteDeck:
+        data = self._fetch("deck", remote_id, "arkham.build")
+        for _ in range(100):
+            nxt = data.get("next_deck")
+            if not nxt:
+                break
+            try:
+                data = self._fetch("deck", str(nxt), "arkham.build")
+            except ValueError:
+                break    # upgraded, but the new version isn't shared: keep the newest readable one
+        return self._remote_from(data, "deck", pool, "https://arkham.build")
+
+    def _fetch(self, kind: str, remote_id: str, site: str = "ArkhamDB") -> dict:
+        unreadable = f"{site} {kind} {remote_id} isn't readable (private or deleted?)"
+        url = f"{ARKHAM_BUILD_API}/share/{remote_id}" if site == "arkham.build" else f"{API}/{kind}/{remote_id}"
         try:
-            data = fetch_json(f"{API}/{kind}/{remote_id}")
+            data = fetch_json(url)
         except urllib.error.HTTPError as e:
             if e.code in (403, 404):
-                raise ValueError(f"ArkhamDB {kind} {remote_id} isn't readable (private or deleted?)") from None
+                raise ValueError(unreadable) from None
             raise
         if not isinstance(data, dict) or "slots" not in data:
-            raise ValueError(f"ArkhamDB {kind} {remote_id} isn't readable (private or deleted?)")
+            raise ValueError(unreadable)
         return data
 
-    def _remote_from(self, data: dict, kind: str, pool: Pool) -> RemoteDeck:
+    def _remote_from(self, data: dict, kind: str, pool: Pool,
+                     site_url: str = "https://arkhamdb.com") -> RemoteDeck:
         investigator = data.get("investigator_code")
+        identity = pool.resolve(investigator) if investigator else None
 
         def normalize(slots: dict | list | None) -> dict[str, int]:
             out: dict[str, int] = {}
@@ -824,13 +859,16 @@ class AhlcgPlugin(DeckbuilderPlugin):
                 if code == RANDOM_WEAKNESS_PLACEHOLDER:
                     continue  # validation will ask for a weakness to be drawn
                 cid = pool.resolve(code)
-                if cid != investigator:
+                if cid != identity:
                     out[cid] = out.get(cid, 0) + int(qty)
             return out
 
         meta = data.get("meta") or {}
         if isinstance(meta, str):
             meta = json.loads(meta) if meta.strip() else {}
+        # arkham.build embeds whole fan-made cards here; the pool has its own.
+        for key in ("fan_made_content", "hidden_slots"):
+            meta.pop(key, None)
         if data.get("taboo_id"):
             meta["taboo_id"] = data["taboo_id"]
         # Campaign experience as ArkhamDB tracks it: earned for this upgrade
@@ -845,12 +883,12 @@ class AhlcgPlugin(DeckbuilderPlugin):
 
         return RemoteDeck(
             name=data.get("name") or "Imported deck",
-            identity=pool.resolve(investigator) if investigator else None,
+            identity=identity,
             slots=normalize(data.get("slots")),
             side_slots=normalize(data.get("sideSlots")),
             meta=meta,
             remote_id=str(data["id"]),
-            url=f"https://arkhamdb.com/{kind}/view/{data['id']}",
+            url=f"{site_url}/{kind}/view/{data['id']}",
             kind=kind,
             version=str(data["version"]) if data.get("version") else None,
             updated=data.get("date_update"),
@@ -858,11 +896,11 @@ class AhlcgPlugin(DeckbuilderPlugin):
         )
 
     def import_deck(self, source: str, pool: Pool) -> Deck:
-        """ArkhamDB decklist or deck URL (or bare id), as a one-off copy.
+        """ArkhamDB or arkham.build deck URL (or bare ArkhamDB id), as a one-off copy.
         The web app links imports for syncing instead (deckbuilder/sync.py)."""
         link = self.sync_link(source)
         if link is None:
-            raise ValueError("Paste an ArkhamDB deck or decklist URL")
+            raise ValueError("Paste an ArkhamDB or arkham.build deck URL")
         remote = self.fetch_remote(link, pool)
         return Deck(id="", game=self.game_id, name=remote.name, identity=remote.identity,
                     slots=remote.slots, side_slots=remote.side_slots, meta=remote.meta,

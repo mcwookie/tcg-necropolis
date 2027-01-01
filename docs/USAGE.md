@@ -228,10 +228,14 @@ Each of your decks has two buttons at the end of its row:
   | City of Heroes | hero | its two starting powers |
   | Middle-earth CCG | nothing to pick | choose **Playing as** and **Game length** in the deck |
   | Lord of the Rings LCG | a first hero | nothing; add up to two more heroes like any card |
-- **Import:** paste an ArkhamDB URL (Arkham), a MarvelCDB URL (Marvel Champions) or a
+- **Import:** paste an ArkhamDB or arkham.build URL (Arkham), a MarvelCDB URL (Marvel Champions) or a
   RingsDB URL (Lord of the Rings). Published decklists (`/decklist/view/…`) and shared
   decks (`/deck/view/…`) both work. Private decks can't be read. A RingsDB deck can be read
-  only when its owner has turned on "Share my decks" in their RingsDB account.
+  only when its owner has turned on "Share my decks" in their RingsDB account. An
+  arkham.build deck (`/deck/view/…` or `/share/…`) can be read when it's saved to an
+  arkham.build account or shared; one kept only in your browser can't. If the link opens in
+  a private browser window, it will import. Fan-made cards in it are
+  recognized when you've added the same content with `tcgnecro import-fmc`.
 
 ### The deck page
 
@@ -357,9 +361,9 @@ game.
 [SIMULATOR.md](SIMULATOR.md) explains the model, and how to add effects for cards it
 doesn't know yet.
 
-### Keeping decks in sync with ArkhamDB, MarvelCDB and RingsDB
+### Keeping decks in sync with ArkhamDB, arkham.build, MarvelCDB and RingsDB
 
-Decks imported from ArkhamDB, MarvelCDB or RingsDB stay **linked**: when the deck changes
+Decks imported from ArkhamDB, arkham.build, MarvelCDB or RingsDB stay **linked**: when the deck changes
 there, the change comes here. (Below, "ArkhamDB" stands for any of them; MarvelCDB and
 RingsDB decks have no experience or upgrades.)
 
@@ -370,7 +374,8 @@ RingsDB decks have no experience or upgrades.)
   itself (its address here) are never touched.
 - **Upgrades are followed.** When you upgrade a deck with experience, ArkhamDB makes a
   new deck for the new version and links the two. Sync follows that chain to the newest
-  version and updates your deck in place.
+  version and updates your deck in place. If arkham.build's new version
+  can't be read yet, your deck stays on the newest version that can.
 - **When:** automatically about every hour while the server runs, whenever you click
   **Sync now** on the deck page, or with `tcgnecro decks sync`.
 - **Changes made here win until you decide otherwise.** If you change the cards here,
