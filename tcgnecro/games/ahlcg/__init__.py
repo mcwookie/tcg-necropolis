@@ -61,6 +61,8 @@ KEPT_FIELDS = {
     # Scenario cards' numbers (enemy stats, shroud, clues...), kept with the card.
     "enemy_fight", "enemy_evade", "enemy_damage", "enemy_horror", "health_per_investigator",
     "shroud", "clues", "clues_fixed", "doom", "stage", "victory", "vengeance",
+    # Imported fan-made cards' original codes, which arkham.build decks use.
+    "fmc_code",
 }
 
 

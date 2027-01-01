@@ -396,7 +396,10 @@ Imports are linked to their source when the plugin's `sync_link` recognizes it, 
 
 - **Rule 1: site changes are applied.** `fetch_remote` returns the newest version (a
   `RemoteDeck`). ArkhamDB makes a new deck per upgrade, linked by `next_deck`, and the
-  plugin follows that chain. The local deck is updated in place: same id, owner, sharing
+  plugin follows that chain. arkham.build's shared decks (`api.arkham.build`, same deck
+  format) work the same way, except that an upgrade that can't be read ends the chain
+  instead of failing; its URLs with an all-digit id are ArkhamDB decks and are fetched from
+  ArkhamDB. The local deck is updated in place: same id, owner, sharing
   and notes.
 - **Rule 2: local edits are never silently overwritten.** `sync.fingerprint` is a hash of
   the deck's identity, slots, side slots and meta as last synced. If the deck no longer
